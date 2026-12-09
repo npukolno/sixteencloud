@@ -183,6 +183,25 @@ test('pack install: resumes a partial file, verifies the hash, writes the marker
   await installPack(base, pack, fakeFetch, new AbortController().signal, () => {});
   assert.deepEqual(seen, [5000], 'continued from the partial file');
   assert.ok(isInstalled(base, pack));
+
+  const complete = { ...pack, id: 'complete-part' };
+  const completeDir = path.join(base, 'packs/complete-part');
+  fs.mkdirSync(completeDir);
+  fs.writeFileSync(path.join(completeDir, 'm.bin.part'), body);
+  await installPack(base, complete, fakeFetch, new AbortController().signal, () => {});
+  assert.deepEqual(seen, [5000], 'a complete partial file needs no download');
+  assert.deepEqual(fs.readFileSync(path.join(completeDir, 'm.bin')), body);
+  assert.ok(!fs.existsSync(path.join(completeDir, 'm.bin.part')));
+  assert.ok(isInstalled(base, complete));
+
+  const corrupt = { ...pack, id: 'corrupt-part' };
+  const corruptDir = path.join(base, 'packs/corrupt-part');
+  fs.mkdirSync(corruptDir);
+  fs.writeFileSync(path.join(corruptDir, 'm.bin.part'), Buffer.alloc(body.length));
+  await installPack(base, corrupt, fakeFetch, new AbortController().signal, () => {});
+  assert.deepEqual(seen, [5000, 0], 'a corrupt complete fragment is downloaded again');
+  assert.deepEqual(fs.readFileSync(path.join(corruptDir, 'm.bin')), body);
+
   const bad = { ...pack, id: 'bad', files: [{ ...pack.files[0], sha256: '0'.repeat(64) }] };
   await assert.rejects(installPack(base, bad, fakeFetch, new AbortController().signal, () => {}), /checksum/);
 });

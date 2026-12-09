@@ -38,7 +38,12 @@ async function main() {
     throw new Error(`sharp is unavailable and required icon assets are missing: ${err.message}`);
   }
 
-  const svgBuffer = fs.readFileSync(SVG_INPUT);
+  const logo = fs.readFileSync(SVG_INPUT, 'utf8');
+  // Underlay the white silhouette with a thin dark edge for light taskbars.
+  const whitePaths = [...logo.matchAll(/<path\b[^>]+fill="white"\/>/g)].map(([p]) => p).join('');
+  const outline = `<g stroke="#25262a" stroke-width="32" stroke-linejoin="round">${whitePaths}</g>`;
+  const svgBuffer = Buffer.from(logo.replace('viewBox="0 0 800 800"', 'viewBox="-18 -18 836 836"')
+    .replace('<g clip-path="url(#clip0_1_2)">', outline + '$&'));
 
   // Generate PNGs
   for (const size of SIZES) {

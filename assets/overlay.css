@@ -543,46 +543,6 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   opacity: 1;
 }
 
-/* Beta features: a pill next to the label when the rail is open, a tiny mark on the icon when it is not. */
-.sc-nav-beta {
-  max-width: 0;
-  opacity: 0;
-  overflow: hidden;
-  flex: 0 0 auto;
-  align-self: center;
-  margin-left: -5px;           /* right after the label, not pushed to the edge */
-  padding: 1px 0;
-  border-radius: 4px;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: .6px;
-  line-height: 1.3;
-  color: var(--sc-accent);
-  box-shadow: inset 0 0 0 1px rgba(var(--sc-accent-rgb), .5);
-  transition: max-width 280ms cubic-bezier(.2, .9, .25, 1), opacity 200ms ease, padding 200ms ease;
-}
-#sc-overlay-rail:hover .sc-nav-beta,
-#sc-overlay-rail:focus-within .sc-nav-beta {
-  max-width: 48px;
-  opacity: 1;
-  padding: 1px 5px;
-}
-.sc-nav-beta-mark {
-  position: absolute;
-  right: calc(50% - var(--sc-icon-size) / 2 - 6px);
-  bottom: -3px;
-  font-size: 9px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--sc-accent);
-  pointer-events: none;
-  transition: opacity 200ms ease;
-}
-#sc-overlay-rail:hover .sc-nav-beta-mark,
-#sc-overlay-rail:focus-within .sc-nav-beta-mark {
-  opacity: 0;
-}
-
 /* Thin separators between rail groups (player / tools / integrations /
    appearance / settings), see NAV_ITEMS in main.ts. */
 .sc-nav-sep {
@@ -1709,6 +1669,48 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 /* ===== Equalizer ===== */
+.sc-overlay-panel[data-overlay="equalizer"] .sc-overlay-body {
+  align-self: center;
+  width: 100%;
+  max-width: 600px;
+  box-sizing: border-box;
+}
+
+.sc-eq-response {
+  display: block;
+  width: 100%;
+  margin-bottom: 8px;
+  background: var(--sc-surface);
+  border-radius: 10px;
+}
+
+.sc-eq-response text {
+  fill: var(--sc-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-eq-grid,
+.sc-eq-zero,
+.sc-eq-curve {
+  fill: none;
+  vector-effect: non-scaling-stroke;
+}
+
+.sc-eq-grid { stroke: var(--sc-border); }
+.sc-eq-zero { stroke: var(--sc-border-strong); }
+
+.sc-eq-curve {
+  stroke: var(--sc-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.sc-eq-bypassed {
+  stroke-dasharray: 4 3;
+  opacity: 0.8;
+}
+
 .sc-eq-bands {
   display: flex;
   justify-content: space-between;
@@ -1727,35 +1729,21 @@ html.sc-power-saver .sc-nav-dot-busy {
   flex: 1;
 }
 
-.sc-eq-slider {
+#sc-overlay-container input.sc-eq-slider {
   writing-mode: vertical-lr;
   direction: rtl;
-  -webkit-appearance: none;
-  appearance: none;
   width: 20px;
   height: 120px;
-  background: transparent;
-  cursor: pointer;
 }
 
-.sc-eq-slider::-webkit-slider-runnable-track {
+#sc-overlay-container input.sc-eq-slider::-webkit-slider-runnable-track {
   width: 4px;
   height: 100%;
-  border: none;
-  border-radius: 2px;
-  background: #3a3a3a;
 }
 
-.sc-eq-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 14px;
-  height: 14px;
+#sc-overlay-container input.sc-eq-slider::-webkit-slider-thumb {
   margin-left: -5px;
-  border: none;
-  border-radius: 50%;
-  background: var(--sc-accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  margin-top: 0;
 }
 
 /* ===== History stat cards — single grouping container ===== */
@@ -2151,6 +2139,7 @@ html.sc-power-saver .sc-rail-search {
   gap: 8px;
   padding-left: 10px;
   flex-shrink: 0;
+  color: var(--sc-text);
 }
 
 .sc-tb-name {
@@ -2170,7 +2159,6 @@ html.sc-power-saver .sc-rail-search {
 .sc-tb-btn {
   width: 26px;
   height: 24px;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
@@ -2179,6 +2167,15 @@ html.sc-power-saver .sc-rail-search {
   color: var(--sc-text-muted);
   cursor: pointer;
   transition: background 120ms ease, color 120ms ease;
+}
+
+/* SoundCloud repositions buttons whose accessible name contains "Back". */
+#sc-titlebar .sc-tb-btn {
+  display: inline-flex !important;
+  position: static !important;
+  margin: 0 !important;
+  z-index: auto !important;
+  padding: 0;
 }
 
 .sc-tb-btn:hover {

@@ -122,7 +122,16 @@ async function downloadOne(fetchFn: FetchFn, f: PackFile, dest: string, signal: 
     let stallTimer: NodeJS.Timeout | null = null;
     const arm = () => { if (stallTimer) clearTimeout(stallTimer); stallTimer = setTimeout(() => ctl.abort(), STALL_MS); };
     try {
-      if (f.size && have === f.size) return;
+      if (f.size && have === f.size) {
+        if (await verify(part, f)) {
+          signal.throwIfAborted();
+          fs.renameSync(part, dest);
+          onBytes(have);
+          return;
+        }
+        fs.rmSync(part, { force: true });
+        have = 0;
+      }
       arm();
       const resp = await fetchFn(f.url, { headers: have ? { Range: `bytes=${have}-` } : {}, signal: ctl.signal });
       if (resp.status === 416) { fs.rmSync(part, { force: true }); throw new Error('range not satisfiable'); }
@@ -145,6 +154,7 @@ async function downloadOne(fetchFn: FetchFn, f: PackFile, dest: string, signal: 
       const got = fs.statSync(part).size;
       if (f.size && got !== f.size) throw new Error(`incomplete: ${got} of ${f.size} bytes`);
       if (!(await verify(part, f))) { fs.rmSync(part, { force: true }); throw new PackError('hash', `checksum mismatch: ${path.basename(dest)}`); }
+      signal.throwIfAborted();
       fs.renameSync(part, dest);
       return;
     } catch (e: any) {
@@ -170,7 +180,10 @@ export async function installPack(base: string, pack: Pack, fetchFn: FetchFn, si
     const dest = path.join(dir, f.path);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const fileStart = done;
-    if (fs.existsSync(dest) && !f.extract) { done += f.size; onProgress({ pack: pack.id, done, total, file: f.path, speed: 0 }); continue; }
+    if (signal.aborted) throw new PackError('cancelled', 'cancelled');
+    if (fs.existsSync(dest) && !f.extract && await verify(dest, f)) {
+      done += f.size; onProgress({ pack: pack.id, done, total, file: f.path, speed: 0 }); continue;
+    }
     await downloadOne(fetchFn, f, dest, signal, (abs) => {
       done = fileStart + abs;
       const now = Date.now();
@@ -182,5 +195,6 @@ export async function installPack(base: string, pack: Pack, fetchFn: FetchFn, si
     }
     done = fileStart + f.size;
   }
+  if (signal.aborted) throw new PackError('cancelled', 'cancelled');
   fs.writeFileSync(path.join(dir, MARKER), JSON.stringify({ fingerprint: fingerprint(pack), at: new Date().toISOString() }));
 }

@@ -1,4 +1,4 @@
-// The "Sync" tab (beta): make time-synced lyrics for a track with local neural models.
+// The "Sync" tab: make time-synced lyrics for a track with local neural models.
 // Bundled to dist/renderer/page/lyricsync.js and injected into the SoundCloud page;
 // fills the overlay panel [data-overlay="lyricsync"]. All heavy work runs in the main
 // process (src/main/lyricsync/service.ts); this file is UI only.
@@ -21,6 +21,7 @@ interface Status {
   packs: PackInfo[];
   install: { packs: PackId[]; done: number; total: number; speed: number } | null;
   job: { id: string; stage: string; overall: number; elapsed: number; title: string; artist: string } | null;
+  last: SyncResult | null;
   disk: { used: number; free: number | null; dir: string };
   hw: { cores: number; threads: number; ramGb: number; freeRamGb: number; backend: string; platform: string };
 }
@@ -29,12 +30,13 @@ interface JobResult {
   lines: ResultLine[]; gaps: Array<[number, number]>; recognition: { score: number; heard_pct: number; level: 'good' | 'partial' | 'poor' };
   missing: Array<{ i: number; text: string }>; repeats: number[]; duration: number;
 }
+interface SyncResult { id: string; res: JobResult; lrc: string; lang: string; title: string; artist: string; key: string; url?: string; took: number; saved: boolean }
 interface Track { kind: 'sc'; url: string; title: string; artist: string; key: string }
 interface FileTrack { kind: 'file'; path: string; name: string; title: string; artist: string; key: string }
 
 const STR: Record<'ru' | 'en', Record<string, string>> = {
   ru: {
-    title: 'Синхро', beta: 'BETA',
+    title: 'Синхро',
     intro: 'Синхронизированный текст для любого трека. Нейросеть работает на этом компьютере и расставляет строки по времени.',
     models: 'Модели', models_missing: 'Один раз скачайте модели. Они хранятся только на этом компьютере, удалить их можно здесь же.',
     get_ru: 'Скачать русский', get_en: 'Скачать английский', engine: 'Движок', lang_ru: 'Русский', lang_en: 'English',
@@ -79,7 +81,7 @@ const STR: Record<'ru' | 'en', Record<string, string>> = {
     lvl_good: 'хорошо', lvl_partial: 'частично', lvl_poor: 'плохо слышно',
   },
   en: {
-    title: 'Sync', beta: 'BETA',
+    title: 'Sync',
     intro: 'Time-synced lyrics for any track. A neural network on this computer places every line in time.',
     models: 'Models', models_missing: 'Download the models once. They stay on this computer only, and you can delete them here.',
     get_ru: 'Download Russian', get_en: 'Download English', engine: 'Engine', lang_ru: 'Russian', lang_en: 'English',
@@ -167,7 +169,6 @@ function icon(name: string, cls = ''): string {
 
 const CSS = `
 .lsx{display:flex;flex-direction:column;gap:14px}
-.lsx-beta{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:5px;font-size:10px;font-weight:700;letter-spacing:.8px;vertical-align:middle;color:var(--sc-accent);border:1px solid rgba(var(--sc-accent-rgb),.55)}
 .lsx-card{background:var(--sc-surface);border:1px solid var(--sc-border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .lsx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .lsx-row>.grow,.lsx-libitem>.grow{flex:1;min-width:0}
@@ -230,18 +231,22 @@ function install(): void {
   // ---- state ----
   let status: Status | null = null;
   let track: Track | FileTrack | null = null;
+  let trackHtml = '';
   let followPlayer = true;
   let installErr: { code: string; message: string; need?: number; free?: number } | null = null;
+  let installPacks: PackId[] = [];
   let showManage = false;
   let job: { id: string; stage: string; overall: number; elapsed: number; note?: string } | null = null;
   let jobErr: { code: string; message: string } | null = null;
-  let result: { id: string; res: JobResult; lrc: string; lang: string; title: string; artist: string; key: string; url?: string; took: number; saved: boolean } | null = null;
+  let result: SyncResult | null = null;
+  let starting = false;
+  let jobRevision = 0;
   let library: any[] = [];
   let checkInfo: { lines: number; lang: string | null; suspicious: string[] } | null = null;
   let installSpeed = 0;
 
   root.innerHTML = `
-    <div class="sc-overlay-header"><h2><span id="lsx-title"></span><span class="lsx-beta" id="lsx-beta"></span></h2></div>
+    <div class="sc-overlay-header"><h2 id="lsx-title"></h2></div>
     <div class="sc-overlay-body lsx">
       <div class="sc-overlay-hint" id="lsx-intro"></div>
       <div class="lsx-card" id="lsx-models"></div>
@@ -265,7 +270,6 @@ function install(): void {
 
   function staticTexts(): void {
     $('lsx-title').textContent = tr('title');
-    $('lsx-beta').textContent = tr('beta');
     $('lsx-intro').textContent = tr('intro');
     $('lsx-text-h').textContent = tr('text');
     $('lsx-find').textContent = tr('find_text');
@@ -350,7 +354,7 @@ function install(): void {
 
   // ---- track card ----
   function renderTrack(): void {
-    if (followPlayer && !job) {
+    if (followPlayer && !job && !starting) {
       const np = nowPlaying();
       if (np && (!track || track.kind !== 'sc' || track.url !== np.url)) {
         const changed = !!track;
@@ -363,21 +367,30 @@ function install(): void {
     if (!track) line = `<span class="lsx-muted">${esc(tr('none_playing'))}</span>`;
     else if (track.kind === 'sc') line = `<span class="lsx-muted">${esc(tr('now'))}:</span> <b>${esc(track.title)}</b> <span class="lsx-muted">— ${esc(track.artist)}</span>`;
     else line = `<span class="lsx-muted">${esc(tr('file'))}:</span> <b>${esc(track.name)}</b>`;
-    const busy = !!job;
-    el.innerHTML = `<div class="sc-overlay-section-title">${esc(tr('track'))}</div>
+    const busy = !!job || starting;
+    const html = `<div class="sc-overlay-section-title">${esc(tr('track'))}</div>
       <div class="lsx-ellipsis">${line}</div>
       <div class="lsx-row">
         <button class="sc-overlay-btn sc-overlay-btn-secondary" data-a="current" ${busy ? 'disabled' : ''}>${esc(tr('use_current'))}</button>
         <button class="sc-overlay-btn sc-overlay-btn-secondary" data-a="file" ${busy ? 'disabled' : ''}>${esc(tr('pick_file'))}</button>
       </div>`;
+    if (trackHtml !== html) {
+      trackHtml = html;
+      el.innerHTML = html;
+    }
   }
 
   // ---- text ----
   let checkTimer: number | undefined;
   function scheduleCheck(): void {
     window.clearTimeout(checkTimer);
+    const text = ta.value;
+    checkInfo = null;
+    renderCheck(); renderRun();
     checkTimer = window.setTimeout(async () => {
-      try { checkInfo = await api.lsyncCheckText(ta.value); } catch { checkInfo = null; }
+      const checked = await api.lsyncCheckText(text).catch(() => null);
+      if (ta.value !== text) return;
+      checkInfo = checked;
       renderCheck(); renderRun();
     }, 250);
   }
@@ -450,7 +463,7 @@ function install(): void {
     }
     const why = canRun();
     let h = `<div class="lsx-alert">${icon('warn', 'lsx-ico')}<span>${esc(tr('perf'))}</span></div>
-      <div class="lsx-row"><button class="sc-overlay-btn sc-overlay-btn-primary" data-a="run" ${why ? 'disabled' : ''}>${esc(tr('run'))}</button>
+      <div class="lsx-row"><button class="sc-overlay-btn sc-overlay-btn-primary" data-a="run" ${why || starting ? 'disabled' : ''}>${esc(tr('run'))}</button>
       ${why ? `<span class="lsx-muted">${esc(tr(why))}</span>` : ''}</div>`;
     if (jobErr && jobErr.code !== 'cancelled') {
       const k = 'err_job_' + jobErr.code;
@@ -471,6 +484,7 @@ function install(): void {
     const lvl = r.recognition.level;
     const unheard = r.lines.filter((l) => l.guessed || l.match < 0.3).length;
     let h = `<div class="lsx-row"><span class="sc-overlay-section-title grow">${esc(tr('result'))}</span><span class="lsx-subtle">${esc(tr('took', { t: clock(result.took) }))}</span></div>
+      <div class="lsx-ellipsis">${esc([result.artist, result.title].filter(Boolean).join(' — '))}</div>
       <div class="lsx-row"><span class="lsx-dot ${lvl}"></span><span class="grow ${lvl === 'good' ? '' : lvl === 'partial' ? 'lsx-warn' : 'lsx-err'}" style="font-size:13px">${esc(tr('rec_' + lvl))}</span></div>`;
     if (unheard && lvl !== 'poor') h += `<div class="lsx-muted">${esc(tr('unheard', { n: unheard }))}</div>`;
     if (r.missing.length) h += `<div class="lsx-warn" style="font-size:12px">${esc(tr('missing', { s: r.missing.map((m) => '«' + m.text + '»').join(', ') }))}</div>`;
@@ -489,9 +503,10 @@ function install(): void {
       if (au && np && result && np.key === result.key) au.currentTime = Math.max(0, r.lines[Number(ln.dataset.i)].start);
     }));
     const box = $('lsx-lines');
+    const container = document.getElementById('sc-overlay-container');
     const roll = () => {
       rollRaf = requestAnimationFrame(roll);
-      if (!result || document.hidden || !root!.classList.contains('active')) return;
+      if (!result || document.hidden || !root!.classList.contains('active') || !container?.classList.contains('open')) return;
       const au = window.__scAudioElement, np = nowPlaying();
       if (!au || !np || np.key !== result.key) return;
       let k = -1;
@@ -537,9 +552,20 @@ function install(): void {
   function renderAll(): void { renderModels(); renderTrack(); renderRun(); renderResult(); renderLibrary(); railDot(); }
 
   async function refreshStatus(): Promise<void> {
+    const revision = jobRevision;
     try { status = await api.lsyncStatus(); } catch { return; }
-    if (status?.job && !job) job = { id: status.job.id, stage: status.job.stage, overall: status.job.overall, elapsed: status.job.elapsed };
-    if (!status?.job && job) job = null;
+    if (revision === jobRevision) {
+      const nextJob = status?.job ?? null;
+      if (job?.id !== nextJob?.id) {
+        job = nextJob;
+        renderTrack();
+      }
+      const last = status?.last ?? null;
+      if (result?.id !== last?.id || result?.saved !== last?.saved) {
+        result = last;
+        renderResult();
+      }
+    }
     renderModels(); renderRun(); railDot();
   }
 
@@ -551,14 +577,12 @@ function install(): void {
     try {
       if (a === 'get' && p) {
         installErr = null;
-        const need: PackId[] = ['engine', p];
-        await api.lsyncInstall(need);
+        installPacks = ['engine', p];
+        await api.lsyncInstall(installPacks);
         await refreshStatus();
       } else if (a === 'retry') {
         installErr = null;
-        const missing = status?.packs.filter((x) => !x.installed).map((x) => x.id) || [];
-        const lang = missing.includes('ru') && !status?.packs.find((x) => x.id === 'en')?.installed ? 'ru' : missing.find((x) => x !== 'engine') || 'ru';
-        await api.lsyncInstall(['engine', lang]);
+        await api.lsyncInstall(installPacks);
         await refreshStatus();
       } else if (a === 'cancel-install') {
         await api.lsyncCancelInstall();
@@ -582,22 +606,28 @@ function install(): void {
           renderTrack(); renderRun();
         }
       } else if (a === 'run') {
-        if (!track) return;
-        jobErr = null; result = null; renderResult();
+        if (!track || starting || job) return;
+        jobErr = null;
+        starting = true;
+        renderTrack(); renderRun();
         const source = track.kind === 'sc'
           ? { kind: 'sc', url: track.url, title: track.title, artist: track.artist }
           : { kind: 'file', path: track.path, title: track.title, artist: track.artist };
-        const r = await api.lsyncStart({ source, text: ta.value });
-        if (r && r.error) { jobErr = r.error; renderRun(); return; }
-        pending = { ...track };
-        job = { id: r.id, stage: 'fetch', overall: 0, elapsed: 0 };
-        renderTrack(); renderRun(); railDot();
+        try {
+          const r = await api.lsyncStart({ source, text: ta.value });
+          if (r?.error) jobErr = r.error;
+          else await refreshStatus();
+        } finally {
+          starting = false;
+          renderTrack(); renderRun();
+        }
       } else if (a === 'cancel-job') {
         await api.lsyncCancel();
       } else if (a === 'save' && result) {
-        await api.lsyncSave({ id: result.id, title: result.title, artist: result.artist, key: result.key, url: result.url });
-        result.saved = true;
-        renderResult();
+        const saving = result;
+        await api.lsyncSave({ id: saving.id, title: saving.title, artist: saving.artist, key: saving.key, url: saving.url });
+        saving.saved = true;
+        if (result === saving) renderResult();
         window.__scLyricsRefresh?.();
         await loadLibrary();
       } else if (a === 'open-lyrics') {
@@ -620,6 +650,7 @@ function install(): void {
         library = await api.lsyncDelete(b.dataset.id) || [];
         window.__scLyricsRefresh?.();
         renderLibrary();
+        await refreshStatus();
       }
     } catch (err: any) {
       window.__scToast?.(String(err?.message || err));
@@ -631,7 +662,6 @@ function install(): void {
   ta.addEventListener('input', scheduleCheck);
 
   // ---- events from the main process ----
-  let pending: Track | FileTrack | null = null;
   let lastSpeedT = 0;
   api.onLsyncEvent((ev: any) => {
     if (!ev || typeof ev !== 'object') return;
@@ -644,17 +674,17 @@ function install(): void {
     } else if (ev.kind === 'install-error') {
       installSpeed = 0; installErr = { code: ev.code, message: ev.message, need: ev.need, free: ev.free }; void refreshStatus();
     } else if (ev.kind === 'job') {
+      jobRevision++;
+      if (result && result.id !== ev.id) { result = null; renderResult(); }
       job = { id: ev.id, stage: ev.stage, overall: ev.overall, elapsed: ev.elapsed, note: ev.note || job?.note };
-      renderRun(); railDot();
+      renderTrack(); renderRun(); railDot();
     } else if (ev.kind === 'job-done') {
-      const t = pending;
-      result = {
-        id: ev.id, res: ev.result, lrc: ev.lrc, lang: ev.lang, title: ev.title, artist: ev.artist, took: job?.elapsed || 0,
-        key: t ? t.key : `${ev.artist}|${ev.title}`.toLowerCase(), url: t && t.kind === 'sc' ? t.url : undefined, saved: false,
-      };
+      jobRevision++;
+      result = ev.view;
       job = null; jobErr = null;
       renderAll();
     } else if (ev.kind === 'job-error') {
+      jobRevision++;
       job = null; jobErr = { code: ev.code, message: ev.message };
       renderTrack(); renderRun(); railDot();
     }

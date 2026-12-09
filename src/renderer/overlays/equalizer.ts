@@ -1,14 +1,25 @@
 import { t, getScriptTranslations } from '../../shared/i18n';
 import { audioFxParams } from '../../shared/audio-fx';
 
+const EQ_PLOT = { left: 42, right: 340, top: 12, bottom: 92, minHz: 32, maxHz: 16000, samples: 128 };
+
 export function getEqualizerOverlayHTML(): string {
   const freqs = ['32', '64', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
   const sliders = freqs.map(function(f, i) {
     return `
       <div class="sc-eq-band">
-        <input type="range" min="-12" max="12" value="0" orient="vertical" class="sc-eq-slider" data-band="${i}">
+        <input type="range" min="-12" max="12" value="0" orient="vertical" class="sc-eq-slider" data-band="${i}" aria-label="${f} Hz">
         <span class="sc-eq-freq">${f}</span>
       </div>`;
+  }).join('');
+
+  const { left, right, top, bottom, minHz, maxHz } = EQ_PLOT;
+  const middle = (top + bottom) / 2;
+  const ticks = [32, 125, 500, 2000, 8000, 16000].map((hz) => {
+    const x = left + (right - left) * Math.log(hz / minHz) / Math.log(maxHz / minHz);
+    const label = hz >= 1000 ? `${hz / 1000}k` : hz;
+    return `<path class="sc-eq-grid" d="M${x} ${top}V${bottom}"/>
+      <text x="${x}" y="108" text-anchor="middle">${label}</text>`;
   }).join('');
 
   return `
@@ -28,6 +39,41 @@ export function getEqualizerOverlayHTML(): string {
         ${t('eq.audio_hint')}
       </div>
 
+      <div class="sc-overlay-group" style="margin-top: 12px;">
+        <span class="sc-overlay-label">${t('eq.preset')}</span>
+        <select class="sc-overlay-select" id="sc-eq-preset">
+          <option value="flat">${t('eq.flat')}</option>
+          <option value="bass">${t('eq.bass')}</option>
+          <option value="treble">${t('eq.treble')}</option>
+          <option value="vocal">${t('eq.vocal')}</option>
+          <option value="rock">${t('eq.rock')}</option>
+          <option value="electronic">${t('eq.electronic')}</option>
+        </select>
+      </div>
+
+      <div class="sc-overlay-group" style="margin-top: 16px;">
+        <span class="sc-overlay-label">${t('eq.bands')}</span>
+        <svg class="sc-eq-response" viewBox="0 0 360 116" role="img" aria-label="${t('eq.response')}">
+          ${ticks}
+          <path class="sc-eq-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/>
+          <path class="sc-eq-zero" d="M${left} ${middle}H${right}"/>
+          <text id="sc-eq-max" x="36" y="${top + 4}" text-anchor="end">+12</text>
+          <text x="36" y="${middle + 4}" text-anchor="end">0 dB</text>
+          <text id="sc-eq-min" x="36" y="${bottom + 4}" text-anchor="end">−12</text>
+          <path id="sc-eq-curve" class="sc-eq-curve sc-eq-bypassed" d="M${left} ${middle}H${right}"/>
+        </svg>
+        <div class="sc-eq-bands" id="sc-eq-bands">
+          ${sliders}
+        </div>
+      </div>
+
+      <div class="sc-overlay-group" style="margin-top: 12px; display: flex; flex-direction: column; gap: 14px;">
+        <input type="text" class="sc-overlay-input" id="sc-eq-custom-name" placeholder="${t('eq.preset_name')}" style="width: 100%;">
+        <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-eq-save-custom" style="align-self: flex-start;">${t('eq.save')}</button>
+      </div>
+
+      <div class="sc-overlay-group" style="margin-top: 8px;" id="sc-eq-custom-presets"></div>
+
       <div class="sc-overlay-group sc-fx-group" style="margin-top: 12px;">
         <span class="sc-overlay-label">${t('fx.title')}</span>
         <div class="sc-fx-row">
@@ -45,32 +91,6 @@ export function getEqualizerOverlayHTML(): string {
         </div>
         <div id="sc-fx-status" style="font-size:12px;color:var(--sc-text-subtle);margin-top:2px;"></div>
       </div>
-
-      <div class="sc-overlay-group" style="margin-top: 12px;">
-        <span class="sc-overlay-label">${t('eq.preset')}</span>
-        <select class="sc-overlay-select" id="sc-eq-preset">
-          <option value="flat">${t('eq.flat')}</option>
-          <option value="bass">${t('eq.bass')}</option>
-          <option value="treble">${t('eq.treble')}</option>
-          <option value="vocal">${t('eq.vocal')}</option>
-          <option value="rock">${t('eq.rock')}</option>
-          <option value="electronic">${t('eq.electronic')}</option>
-        </select>
-      </div>
-
-      <div class="sc-overlay-group" style="margin-top: 16px;">
-        <span class="sc-overlay-label">${t('eq.bands')}</span>
-        <div class="sc-eq-bands" id="sc-eq-bands">
-          ${sliders}
-        </div>
-      </div>
-
-      <div class="sc-overlay-group" style="margin-top: 12px; display: flex; flex-direction: column; gap: 14px;">
-        <input type="text" class="sc-overlay-input" id="sc-eq-custom-name" placeholder="${t('eq.preset_name')}" style="width: 100%;">
-        <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-eq-save-custom" style="align-self: flex-start;">${t('eq.save')}</button>
-      </div>
-
-      <div class="sc-overlay-group" style="margin-top: 8px;" id="sc-eq-custom-presets"></div>
     </div>
   `;
 }
@@ -149,7 +169,10 @@ export function getEqualizerOverlayScript(): string {
         if (!document.hidden && panel.classList.contains('active') && c && c.classList.contains('open')) fxStatusRender();
       }, 1000);
 
-      var FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+      var plot = ${JSON.stringify(EQ_PLOT)};
+      var frequencies = Float32Array.from({ length: plot.samples }, function(_, i) {
+        return plot.minHz * Math.pow(plot.maxHz / plot.minHz, i / (plot.samples - 1));
+      });
       var PRESETS = {
         flat: [0,0,0,0,0,0,0,0,0,0],
         bass: [6,5,4,2,1,0,0,0,0,0],
@@ -166,6 +189,9 @@ export function getEqualizerOverlayScript(): string {
       var customName = panel.querySelector('#sc-eq-custom-name');
       var customContainer = panel.querySelector('#sc-eq-custom-presets');
       var statusEl = panel.querySelector('#sc-eq-status');
+      var curve = panel.querySelector('#sc-eq-curve');
+      var maxLabel = panel.querySelector('#sc-eq-max');
+      var minLabel = panel.querySelector('#sc-eq-min');
 
       var customPresets = {};
 
@@ -174,12 +200,24 @@ export function getEqualizerOverlayScript(): string {
       // SoundCloud's own nodes.
       var FLAT = [0,0,0,0,0,0,0,0,0,0];
       function fx() { return window.__scAudioFx; }
+      function renderCurve(bands) {
+        curve.classList.toggle('sc-eq-bypassed', !enabledToggle.checked);
+        if (!fx() || !fx().eqResponse) return;
+        var response = fx().eqResponse(bands, frequencies);
+        var peak = Math.max(...Array.from(response, Math.abs));
+        var limit = Math.max(12, Math.ceil(peak / 6) * 6);
+        var path = Array.from(response, function(db, i) {
+          var x = plot.left + (plot.right - plot.left) * i / (response.length - 1);
+          var y = plot.top + (plot.bottom - plot.top) * (1 - db / limit) / 2;
+          return (i ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+        }).join(' ');
+        maxLabel.textContent = '+' + limit;
+        minLabel.textContent = '−' + limit;
+        curve.setAttribute('d', path);
+      }
       function applyBands(bands) {
         if (fx() && fx().setEq) fx().setEq(enabledToggle.checked ? bands : FLAT);
-        renderStatus();
-      }
-      function flattenBands() {
-        if (fx() && fx().setEq) fx().setEq(FLAT);
+        renderCurve(bands);
         renderStatus();
       }
       function renderStatus() {
@@ -228,7 +266,7 @@ export function getEqualizerOverlayScript(): string {
         customContainer.querySelectorAll('.sc-eq-custom-apply').forEach(function(el) {
           el.addEventListener('click', function() {
             var n = el.getAttribute('data-name');
-            if (customPresets[n]) { updateSliders(customPresets[n]); applyBands(customPresets[n]); presetSelect.value = 'flat'; saveState(); }
+            if (customPresets[n]) { updateSliders(customPresets[n]); applyBands(getBands()); presetSelect.value = 'flat'; saveState(); }
           });
         });
         customContainer.querySelectorAll('.sc-eq-custom-del').forEach(function(el) {
@@ -253,8 +291,7 @@ export function getEqualizerOverlayScript(): string {
 
       enabledToggle.addEventListener('change', function() {
         if (window.__scStatusSet) window.__scStatusSet('eq', enabledToggle.checked);
-        if (enabledToggle.checked) applyBands(getBands());
-        else flattenBands();
+        applyBands(getBands());
         saveState();
       });
 

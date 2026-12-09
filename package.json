@@ -57,6 +57,7 @@
     "files": [
       "dist/**/*",
       "assets/**/*",
+      "icons/sixteencloud_logo_light.svg",
       "src/renderer/splash.html",
       "package.json",
       "!certs/**",

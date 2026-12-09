@@ -131,7 +131,7 @@ export function getThemesOverlayScript(): string {
           '#sc-overlay-container .sc-overlay-switch input:checked + .sc-overlay-switch-slider{background:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-badge{background:rgba(var(--sc-accent-rgb), 0.2) !important;color:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-progress-bar{background:var(--sc-accent) !important;}',
-          '#sc-overlay-container .sc-overlay-user-card,#sc-overlay-container .sc-overlay-status,#sc-overlay-container .sc-eq-bands,#sc-overlay-container .sc-theme-card,#sc-overlay-container #sc-theme-editor{background:'+surface+' !important;color:'+text+' !important;border-color:'+border+' !important;}',
+          '#sc-overlay-container .sc-overlay-user-card,#sc-overlay-container .sc-overlay-status,#sc-overlay-container .sc-eq-bands,#sc-overlay-container .sc-eq-response,#sc-overlay-container .sc-theme-card,#sc-overlay-container #sc-theme-editor{background:'+surface+' !important;color:'+text+' !important;border-color:'+border+' !important;}',
           '#sc-overlay-container .sc-theme-card.active{border-color:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-user-name,#sc-overlay-container .sc-overlay-download-title,#sc-overlay-container .sc-overlay-list-item-title,#sc-overlay-container #sc-discord-preview-app,#sc-overlay-container #sc-discord-preview-title{color:'+text+' !important;}',
           '#sc-overlay-container .sc-overlay-user-id,#sc-overlay-container .sc-overlay-download-artist,#sc-overlay-container .sc-overlay-list-item-sub,#sc-overlay-container #sc-discord-preview-artist,#sc-overlay-container #sc-discord-preview-time{color:'+secondary+' !important;}',

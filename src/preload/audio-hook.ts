@@ -48,6 +48,18 @@ export function installAudioHook(): void {
   // will, so filters spliced into its chain silently fell out of the path.
   const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   let eqGains: number[] = EQ_FREQS.map(() => 0);
+  let previewFilters: BiquadFilterNode[] | undefined;
+
+  function makeEqFilters(ctx: BaseAudioContext): BiquadFilterNode[] {
+    return EQ_FREQS.map((freq) => {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'peaking';
+      filter.frequency.value = freq;
+      filter.Q.value = 1.4;
+      filter.gain.value = 0;
+      return filter;
+    });
+  }
 
   function applyEq(bus: any, smooth: boolean): void {
     try {
@@ -97,14 +109,7 @@ export function installAudioHook(): void {
       const dry = ctx.createGain();
       const wet = ctx.createGain();
       const comp = ctx.createDynamicsCompressor();
-      const eq = EQ_FREQS.map((freq) => {
-        const f = ctx.createBiquadFilter();
-        f.type = 'peaking';
-        f.frequency.value = freq;
-        f.Q.value = 1.4;
-        f.gain.value = 0;
-        return f;
-      });
+      const eq = makeEqFilters(ctx);
       let tone: any = input;
       for (const f of eq) { origConnect.call(tone, f); tone = f; }
       origConnect.call(tone, dry);
@@ -179,6 +184,23 @@ export function installAudioHook(): void {
       buses.forEach((bus) => applyEq(bus, true));
     },
     eqGains(): number[] { return eqGains.slice(); },
+    /** Preview the EQ at 48 kHz, even with no playing track or with EQ bypassed. */
+    eqResponse(gains: number[], frequencies: Float32Array<ArrayBuffer>): Float32Array {
+      const response = new Float32Array(frequencies.length);
+      if (gains.every((gain) => !gain)) return response;
+      // These filters are never connected, and offline rendering is never started.
+      previewFilters ??= makeEqFilters(new OfflineAudioContext(1, 1, 48000));
+      const magnitude = new Float32Array(frequencies.length);
+      const phase = new Float32Array(frequencies.length);
+      previewFilters.forEach((filter, band) => {
+        filter.gain.value = gains[band] || 0;
+        if (!filter.gain.value) return;
+        filter.getFrequencyResponse(frequencies, magnitude, phase);
+        // Gains of cascaded filters add in dB.
+        for (let i = 0; i < response.length; i++) response[i] += 20 * Math.log10(magnitude[i]);
+      });
+      return response;
+    },
     status(): { buses: number; reduction: number } {
       const live = buses.filter((b) => b.ctx.state !== 'closed');
       const last = live[live.length - 1];
