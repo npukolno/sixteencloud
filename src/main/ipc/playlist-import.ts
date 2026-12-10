@@ -14,8 +14,6 @@ import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { IMPORT_SERVICES, importService } from '../../shared/import-services';
 import { logInfo, logWarn } from '../logger';
 import { routeLikeMain } from '../network';
-import { AUTH_PRELOAD } from '../auth-windows';
-import { FIREFOX_UA, applyFirefoxHeaders } from '../../shared/user-agent';
 import { assertMainRenderer, safeSend } from './guard';
 import { eFetch, fetchWithTimeout, readResponseBuffer } from './net';
 import { authHeaders, getClientId, scApiFetch, storedOAuthToken, withClientId } from './soundcloud-api';
@@ -178,32 +176,15 @@ function sourcePageUrl(ref: SourceRef): string {
 let importWindow: BrowserWindow | null = null;
 let hiddenWindow: BrowserWindow | null = null;
 
-/** Visible sign-in windows present as Firefox: Google refuses to sign in embedded Chromium ("browser may not be secure"). */
-const firefoxWindows = new Set<number>();
-let headersHooked = false;
-
 async function prepareWindow(show: boolean): Promise<BrowserWindow> {
   const ses = session.fromPartition(IMPORT_PARTITION);
   await routeLikeMain(ses);
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  if (!headersHooked) {
-    headersHooked = true;
-    ses.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (firefoxWindows.has(details.webContentsId ?? -1)) applyFirefoxHeaders(details.requestHeaders);
-      callback({ requestHeaders: details.requestHeaders });
-    });
-  }
   const win = new BrowserWindow({
     width: 1100, height: 800, show, autoHideMenuBar: true, title: 'SixteenCloud',
-    webPreferences: { partition: IMPORT_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false,
-      ...(show ? { preload: AUTH_PRELOAD } : {}) },
+    webPreferences: { partition: IMPORT_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
-  if (show) {
-    const id = win.webContents.id;
-    firefoxWindows.add(id);
-    win.webContents.once('destroyed', () => firefoxWindows.delete(id));
-  }
-  win.webContents.setUserAgent(show ? FIREFOX_UA : CHROME_UA);
+  win.webContents.setUserAgent(CHROME_UA);
   win.webContents.setAudioMuted(true);
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:/.test(url)) void win.loadURL(url).catch(() => {}); return { action: 'deny' }; });
   return win;
