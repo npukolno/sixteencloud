@@ -102,7 +102,7 @@ export function getImportOverlayScript(): string {
     'import.preview', 'import.creating', 'import.created', 'import.need_auth', 'import.saved_bookmarks', 'import.copied',
     'import.nothing_selected', 'import.needs_window', 'import.window_opened', 'import.collecting', 'import.error',
     'import.status_matched', 'import.status_uncertain', 'import.status_missing', 'import.open_track',
-    'import.connect', 'import.connected', 'import.signin_window', 'import.account_opened', 'import.reading', 'import.no_tracks', 'import.google_rejected',
+    'import.connect', 'import.connected', 'import.signin_window', 'import.account_opened', 'import.reading', 'import.no_tracks',
   ]));
   return `
     (function() {
@@ -208,7 +208,6 @@ export function getImportOverlayScript(): string {
       });
       api.onImportAccountsChanged(refreshAccounts);
       api.onImportReading(function(found) { setStatus(_t('import.reading', { count: String(found) })); });
-      api.onImportNotice(function(key) { if (key === 'google_rejected') setStatus(_t('import.google_rejected')); });
       refreshAccounts();
 
       var offProgress = api.onImportProgress(function(p) { progress.max = p.total || 1; progress.value = p.done; setStatus(_t('import.matching', { done: String(p.done), total: String(p.total) })); });

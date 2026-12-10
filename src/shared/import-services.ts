@@ -44,13 +44,6 @@ export const IMPORT_SERVICES: readonly ImportService[] = [
     session: { url: 'https://open.spotify.com', name: 'sp_dc' },
   },
   {
-    id: 'youtube', name: 'YouTube Music', color: '#FF0033', ink: '#FFFFFF', icon: 'youtube.svg',
-    logo: '<circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="5.4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.6 9.6v4.8l4-2.4z" fill="currentColor"/>',
-    loginUrl: 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F',
-    likesUrl: 'https://music.youtube.com/playlist?list=LM', playlistsUrl: 'https://music.youtube.com/library/playlists',
-    session: { url: 'https://www.youtube.com', name: 'SAPISID' },
-  },
-  {
     id: 'deezer', name: 'Deezer', color: '#A238FF', ink: '#FFFFFF', icon: 'deezer.svg', logoBg: '#FFFFFF',
     logo: '<path fill="currentColor" d="M3 16h3.2v2.2H3zm4.2 0h3.2v2.2H7.2zm4.2 0h3.2v2.2h-3.2zm4.2 0H19v2.2h-3.4zM7.2 12.6h3.2v2.2H7.2zm4.2 0h3.2v2.2h-3.2zm4.2 0H19v2.2h-3.4zm-4.2-3.4h3.2v2.2h-3.2zm4.2 0H19v2.2h-3.4zm0-3.4H19V8h-3.4z"/>',
     loginUrl: 'https://account.deezer.com/login/', likesUrl: 'https://www.deezer.com/profile/me/loved', playlistsUrl: 'https://www.deezer.com/profile/me/playlists',
