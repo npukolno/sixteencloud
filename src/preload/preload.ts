@@ -55,6 +55,17 @@ const api = {
   networkTest: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_TEST),
   networkApply: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY),
 
+  // Playlist import
+  importLoad: (input: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_LOAD, input),
+  importFile: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_FILE),
+  importOpenWindow: (url: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_OPEN_WINDOW, url),
+  importFromWindow: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_FROM_WINDOW),
+  importMatch: (tracks: unknown[]): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_MATCH, tracks),
+  importCancel: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CANCEL),
+  importCreate: (name: string, ids: number[], sharing: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CREATE, name, ids, sharing),
+  onImportProgress: (callback: (progress: { done: number; total: number }) => void): Unsubscribe =>
+    subscribe<{ done: number; total: number }>(IPC_CHANNELS.IMPORT_PROGRESS, callback),
+
   // Discord
   discordToggle: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.DISCORD_TOGGLE, enabled),

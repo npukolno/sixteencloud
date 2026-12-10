@@ -13,6 +13,7 @@ let proxy: AntiDpiProxy | null = null;
 let proxyStarting: Promise<AntiDpiProxy> | null = null;
 let applying: Promise<void> = Promise.resolve();
 let appliedProxy = '';
+let appliedConfig: Electron.ProxyConfig = { mode: 'system' };
 let proxyInUse = false;
 
 function settings(): NetworkSettings {
@@ -74,6 +75,7 @@ async function apply(): Promise<void> {
   if (key === appliedProxy) return;
   const first = !appliedProxy;
   appliedProxy = key;
+  appliedConfig = config;
   await session.defaultSession.setProxy(config);
   if (!first) await session.defaultSession.closeAllConnections();
   logInfo(`[Network] DNS ${net.dohMode}, route ${config.mode}${net.antiDpi ? ` (anti-DPI ${net.antiDpiMethod}, ${net.antiDpiScope})` : ''}`);
@@ -83,6 +85,12 @@ async function apply(): Promise<void> {
 export function applyNetworkSettings(): Promise<void> {
   applying = applying.then(apply, apply).catch(error => logWarn('[Network] Could not apply settings:', String(error)));
   return applying;
+}
+
+/** Route another session (e.g. the import window) the same way as the main one. */
+export async function routeLikeMain(ses: Session): Promise<void> {
+  await applying;
+  await ses.setProxy(appliedConfig);
 }
 
 export function isAntiDpiEnabled(): boolean {

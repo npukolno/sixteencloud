@@ -1,5 +1,5 @@
 import { t, getScriptTranslations } from '../../shared/i18n';
-import { cleanBookmark } from '../../shared/bookmarks';
+import { cleanBookmark, MAX_BOOKMARKS } from '../../shared/bookmarks';
 import { scJs } from '../../shared/sc-selectors';
 
 // Bookmarks drawer: cover thumbnails, pins, folders, drag-to-reorder and
@@ -421,6 +421,21 @@ export function getSidebarOverlayScript(): string {
         save(); render();
         if (window.__scToast) window.__scToast(_t('sidebar.moment_added', { time: clock(b.time) }), { kind: 'success' });
       });
+
+      // Bulk add (playlist import): new URLs only, up to the bookmark limit.
+      window.__scBookmarksAdd = function(list) {
+        var known = new Set(bookmarks.map(function(b) { return b.url; }));
+        var added = 0;
+        (list || []).forEach(function(item) {
+          var b = cleanBookmark(item);
+          if (!b || known.has(b.url) || bookmarks.length >= ${MAX_BOOKMARKS}) return;
+          known.add(b.url);
+          bookmarks.push(b);
+          added++;
+        });
+        if (added) { save(); render(); }
+        return added;
+      };
 
       // Load bookmarks; anything stored in an older or broken shape is cleaned once.
       api.storeGet('sidebar.bookmarks').then(function(bm) {

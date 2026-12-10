@@ -10,6 +10,7 @@ import { getLyricsOverlayScript } from '../dist/renderer/overlays/lyrics.js';
 import { getSidebarOverlayScript } from '../dist/renderer/overlays/sidebar.js';
 import { getDownloaderOverlayScript } from '../dist/renderer/overlays/downloader.js';
 import { getTitlebarScript } from '../dist/renderer/overlays/titlebar.js';
+import { getImportOverlayScript } from '../dist/renderer/overlays/playlist-import.js';
 
 // Page scripts are template strings: an unescaped backslash or quote only
 // shows up as a SyntaxError inside the page. Parse every one of them here.
@@ -27,6 +28,7 @@ test('every extra page script parses', () => {
 test('panel scripts touched by the UX work parse', () => {
   assertParses('equalizer', getEqualizerOverlayScript());
   assertParses('geo-bypass', getGeoBypassOverlayScript());
+  assertParses('playlist-import', getImportOverlayScript());
   assertParses('player-tools', getPlayerToolsOverlayScript());
   assertParses('lyrics', getLyricsOverlayScript());
   assertParses('sidebar', getSidebarOverlayScript());

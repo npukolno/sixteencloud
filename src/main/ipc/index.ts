@@ -9,6 +9,7 @@ import { setupLyricsIPC } from './lyrics';
 import { setupLyricsyncIPC } from '../lyricsync/service';
 import { setupQuickActionsIPC } from './quick-actions';
 import { setupProfileIPC } from './profile';
+import { setupPlaylistImportIPC } from './playlist-import';
 
 export { initStore, getStore, getEncryptionKey, getSecret, setSecret, flushHistory } from './store';
 export { assertMainRenderer, safeSend } from './guard';
@@ -28,4 +29,5 @@ export function setupIPC(mainWindow: BrowserWindow): void {
   setupLyricsyncIPC(mainWindow);
   setupQuickActionsIPC(mainWindow);
   setupProfileIPC(mainWindow);
+  setupPlaylistImportIPC(mainWindow);
 }

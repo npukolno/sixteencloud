@@ -30,6 +30,7 @@ import { getSearchPlusScript } from '../renderer/overlays/search-plus';
 import { getExtrasScripts } from '../renderer/overlays/extras';
 import { getPlayerToolsOverlayHTML, getPlayerToolsOverlayScript } from '../renderer/overlays/player-tools';
 import { IPC_CHANNELS } from '../shared/constants';
+import { getImportOverlayHTML, getImportOverlayScript } from '../renderer/overlays/playlist-import';
 import { isTrustedSoundCloudUrl } from '../shared/security';
 import { assertMainRenderer } from './ipc/guard';
 import { injectPageScript } from './page-scripts';
@@ -39,6 +40,7 @@ const lazyPanels = new Map([
   ['downloader', { html: getDownloaderOverlayHTML, script: getDownloaderOverlayScript }],
   ['discord-rp', { html: getDiscordRpOverlayHTML, script: getDiscordRpOverlayScript }],
   ['offline-cache', { html: getOfflineOverlayHTML, script: getOfflineOverlayScript }],
+  ['import', { html: getImportOverlayHTML, script: getImportOverlayScript }],
 ]);
 let overlayCSS: string | undefined;
 
@@ -267,6 +269,7 @@ function getOverlayInitScript(): string {
     { id: 'downloader', group: 'tools', icon: icon('downloader'), label: t('nav.downloader') },
     { id: 'offline-cache', group: 'tools', icon: icon('offline'), label: t('nav.offline') },
     { id: 'history', group: 'tools', icon: icon('history'), label: t('nav.history') },
+    { id: 'import', group: 'tools', icon: icon('import'), label: t('nav.import') },
     { id: 'geo-bypass', group: 'integrations', icon: icon('geo'), label: t('nav.geo_bypass') },
     { id: 'discord-rp', group: 'integrations', icon: icon('discord'), label: t('nav.discord_rp') },
     { id: 'adblocker', group: 'integrations', icon: icon('adblock'), label: t('nav.adblocker') },
