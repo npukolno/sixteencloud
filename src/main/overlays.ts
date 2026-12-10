@@ -50,15 +50,22 @@ function headerLogoCSS(): string {
     const svg = fs.readFileSync(path.join(__dirname, '../../assets/logo-mark.svg'), 'utf8').replace(/currentColor/g, '#fff');
     const url = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
     return `
-.header__logoLink, .header__logo a {
-  background-image: url("${url}") !important;
-  background-repeat: no-repeat !important;
-  background-position: left center !important;
-  background-size: auto 26px !important;
+.header__logo { position: relative !important; }
+.header__logo svg { visibility: hidden !important; }
+/* Drawn on the logo container, not on the link: SoundCloud swaps link variants
+   (wordmark, icon-only, signed-in) with different sizes. A 26 px high box that
+   is never wider than the container keeps the whole mark visible in all of them. */
+.header__logo::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: min(100%, 64px);
+  height: 26px;
+  transform: translateY(-50%);
+  background: url("${url}") no-repeat left center / contain;
+  pointer-events: none;
 }
-/* The narrow-window variant is a small square: fit the whole mark inside it. */
-.header__logoLink-iconOnly { background-position: center !important; background-size: contain !important; }
-.header__logoLink > div, .header__logoLink svg { visibility: hidden !important; }
 `;
   } catch (err) {
     logWarn('Could not read the logo for the header:', String(err));
