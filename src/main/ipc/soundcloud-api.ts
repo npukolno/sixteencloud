@@ -1,26 +1,41 @@
 import { SOUNDCLOUD_API_V2 } from '../../shared/constants';
 import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../../shared/security';
 import { logInfo, logWarn } from '../logger';
-import { eFetch } from './net';
+import { eFetch, fetchWithTimeout } from './net';
 import { getSecret } from './store';
 
 let cachedClientId: string | null = null;
 let clientIdInFlight: Promise<string> | null = null;
 
+export type SoundCloudFailure = 'auth' | 'forbidden' | 'unavailable' | 'region' | 'upstream' | 'network' | 'rate_limit';
+export class SoundCloudError extends Error {
+  constructor(public readonly code: SoundCloudFailure, message: string, public readonly status?: number) { super(message); }
+}
+
+export function soundCloudStatusError(status: number): SoundCloudError {
+  if (status === 401) return new SoundCloudError('auth', 'SoundCloud sign-in is required or has expired', status);
+  if (status === 403) return new SoundCloudError('forbidden', 'SoundCloud refused access to this item', status);
+  if (status === 404 || status === 410) return new SoundCloudError('unavailable', 'This item is private, removed, or unavailable', status);
+  if (status === 451) return new SoundCloudError('region', 'This item is blocked in your region', status);
+  if (status === 429) return new SoundCloudError('rate_limit', 'SoundCloud is receiving too many requests. Try again shortly', status);
+  return new SoundCloudError('upstream', `SoundCloud returned HTTP ${status}`, status);
+}
+
 async function scrapeClientId(): Promise<string> {
   try {
-    const pageResp = await eFetch('https://soundcloud.com');
+    const pageResp = await fetchWithTimeout('https://soundcloud.com', 8000);
     const pageHtml = await pageResp.text();
     const scriptMatches = pageHtml.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[a-zA-Z0-9-]+\.js/g);
     if (!scriptMatches) throw new Error('No scripts found');
     // client_id usually sits in one of the last bundles.
     const candidates = scriptMatches.slice(Math.max(0, scriptMatches.length - 5)).reverse();
-    const scriptTexts = await Promise.all(candidates.map(async (scriptUrl) => {
-      const scriptResp = await eFetch(scriptUrl);
+    const scriptTexts = await Promise.allSettled(candidates.map(async (scriptUrl) => {
+      const scriptResp = await fetchWithTimeout(scriptUrl, 8000);
       return scriptResp.ok ? scriptResp.text() : '';
     }));
-    for (const scriptText of scriptTexts) {
-      const cidMatch = scriptText.match(/client_id:"([a-zA-Z0-9]{32})"/);
+    for (const script of scriptTexts) {
+      if (script.status !== 'fulfilled') continue;
+      const cidMatch = script.value.match(/client_id:"([a-zA-Z0-9]{32})"/);
       if (cidMatch) {
         logInfo(`[SoundCloud] Found client_id: ${cidMatch[1]}`);
         return cidMatch[1];
@@ -29,7 +44,7 @@ async function scrapeClientId(): Promise<string> {
   } catch (err) {
     logInfo(`[SoundCloud] Failed to extract client_id: ${err}`);
   }
-  throw new Error('Could not find SoundCloud client_id. Try logging in with OAuth token first.');
+  throw new SoundCloudError('upstream', 'Could not initialise the SoundCloud connection');
 }
 
 /** SoundCloud's public web client_id; concurrent callers share one scrape. */
@@ -63,22 +78,32 @@ export function authHeaders(token: string): Record<string, string> {
 
 /**
  * Call the SoundCloud API with the current client_id. SoundCloud rotates the
- * id; a 401/403 drops the cached one, scrapes a fresh one and retries once.
+ * id. Retry an anonymous 401 with a fresh ID and check public access when an
+ * OAuth token is rejected.
  */
 export async function scApiFetch(buildUrl: (clientId: string) => string, token = storedOAuthToken(), signal?: AbortSignal): Promise<Response> {
-  const call = async (tok: string) => eFetch(buildUrl(await getClientId(signal)), { headers: authHeaders(tok), signal });
-  let resp = await call(token);
-  if (resp.status === 401 || resp.status === 403) {
-    logInfo(`[SoundCloud] API answered ${resp.status}, refreshing client_id...`);
-    cachedClientId = null;
-    resp = await call(token);
-    if (token && (resp.status === 401 || resp.status === 403)) {
-      // A stale or revoked token makes SoundCloud reject even public tracks.
-      logWarn(`[SoundCloud] OAuth token rejected (${resp.status}), retrying anonymously`);
+  const timeout = AbortSignal.timeout(25_000);
+  const requestSignal = signal ? AbortSignal.any([timeout, signal]) : timeout;
+  const call = async (tok: string) => {
+    const url = buildUrl(await getClientId(requestSignal));
+    if (!isTrustedSoundCloudUrl(url)) throw new SoundCloudError('upstream', 'SoundCloud returned an invalid API URL');
+    return eFetch(url, { headers: authHeaders(tok), signal: requestSignal });
+  };
+  try {
+    let resp = await call(token);
+    if (resp.status !== 401) return resp;
+    if (token) {
+      logWarn('[SoundCloud] OAuth token rejected, checking whether the item is public');
       resp = await call('');
+      if (resp.status === 401 || resp.status === 403 || resp.status === 404) return new Response(null, { status: 401 });
+      return resp;
     }
+    cachedClientId = null;
+    return await call('');
+  } catch (error) {
+    if (signal?.aborted || error instanceof SoundCloudError) throw error;
+    throw new SoundCloudError('network', 'Could not connect to SoundCloud');
   }
-  return resp;
 }
 
 export function withClientId(url: string, clientId: string): string {
@@ -106,9 +131,9 @@ export interface ResolvedTrackStream {
 export async function streamUrlForTrack(trackData: ScTrackData, token = storedOAuthToken(), signal?: AbortSignal): Promise<string> {
   const transcodings = trackData.media?.transcodings || [];
   const streamInfo = transcodings.find(t => t.format.protocol === 'progressive') || transcodings[0];
-  if (!streamInfo) throw new Error('No stream URL found');
+  if (!streamInfo) throw new SoundCloudError('unavailable', 'SoundCloud did not provide a playable stream');
   const streamResp = await scApiFetch((cid) => withClientId(streamInfo.url, cid), token, signal);
-  if (!streamResp.ok) throw new Error(`Stream URL fetch failed: ${streamResp.status}`);
+  if (!streamResp.ok) throw soundCloudStatusError(streamResp.status);
   const streamData = await streamResp.json() as { url?: string };
   if (typeof streamData.url !== 'string' || !isAllowedMediaUrl(streamData.url)) {
     throw new Error('SoundCloud returned an unsafe stream URL');
@@ -129,14 +154,14 @@ export async function scResolve<T = unknown>(pageUrl: string, token = storedOAut
 export async function resolveTrackStream(trackUrl: string, token = storedOAuthToken(), signal?: AbortSignal): Promise<ResolvedTrackStream> {
   if (typeof trackUrl !== 'string' || !isTrustedSoundCloudUrl(trackUrl)) throw new Error('Invalid track URL');
   const { resp, data } = await scResolve<ScTrackData>(trackUrl, token, signal);
-  if (!resp.ok || !data) throw new Error(`Resolve failed: ${resp.status}`);
+  if (!resp.ok || !data) throw soundCloudStatusError(resp.status);
   return { audioUrl: await streamUrlForTrack(data, token, signal), trackData: data };
 }
 
 /** Same as {@link resolveTrackStream} for a numeric track id. */
 export async function resolveTrackStreamById(trackId: number, token = storedOAuthToken()): Promise<ResolvedTrackStream> {
   const resp = await scApiFetch((cid) => `${SOUNDCLOUD_API_V2}/tracks/${trackId}?client_id=${cid}`, token);
-  if (!resp.ok) throw new Error(`Track API returned ${resp.status}`);
+  if (!resp.ok) throw soundCloudStatusError(resp.status);
   const data = await resp.json() as ScTrackData;
   return { audioUrl: await streamUrlForTrack(data, token), trackData: data };
 }

@@ -18,7 +18,7 @@ test('secrets are never reachable through the renderer store API', () => {
 
 test('store values: enums, flags and ranges', () => {
   ok('language', 'ru'); bad('language', 'de');
-  ok('downloader.quality', 'original'); bad('downloader.quality', '320');
+  ok('downloader.quality', 'original'); ok('downloader.quality', '320'); bad('downloader.quality', '640');
   ok('player.resume', false); bad('player.resume', 'yes');
   ok('player.speed', 1.5); bad('player.speed', 4); bad('player.speed', NaN);
   ok('lyrics.fontSize', 24); bad('lyrics.fontSize', 2);
@@ -51,6 +51,7 @@ test('download requests: accepted shape is normalised', () => {
   assert.equal(r.trackNumber, 10000);
   assert.equal('extra' in r, false);
   assert.equal(validateDownloadRequest({ ...request, artworkUrl: undefined }).artworkUrl, '');
+  assert.equal(validateDownloadRequest({ ...request, quality: '320' }).quality, '320');
 });
 
 test('download requests: untrusted URLs and bad fields are rejected', () => {
@@ -58,7 +59,7 @@ test('download requests: untrusted URLs and bad fields are rejected', () => {
   assert.throws(() => validateDownloadRequest({ ...request, trackUrl: 'https://evil.test/x' }));
   assert.throws(() => validateDownloadRequest({ ...request, trackUrl: 'http://soundcloud.com/a/b' }));
   assert.throws(() => validateDownloadRequest({ ...request, artworkUrl: 'https://evil.test/a.jpg' }));
-  assert.throws(() => validateDownloadRequest({ ...request, quality: '320' }));
+  assert.throws(() => validateDownloadRequest({ ...request, quality: '640' }));
   assert.throws(() => validateDownloadRequest({ ...request, title: '' }));
   assert.throws(() => validateDownloadRequest({ ...request, artist: 'x'.repeat(501) }));
 });

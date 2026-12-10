@@ -84,7 +84,7 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'offlineCache.maxSizeMB': num(50, 2048),
   'history.enabled': bool,
   'history.maxTracks': num(0, 10000),
-  'downloader.quality': (v) => v === '128' || v === '256' || v === 'original',
+  'downloader.quality': (v) => v === '128' || v === '256' || v === '320' || v === 'original',
 };
 
 export const PROFILE_KEYS: readonly string[] = Object.keys(PROFILE_SCHEMA);

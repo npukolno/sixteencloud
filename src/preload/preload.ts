@@ -118,8 +118,8 @@ const api = {
 
   // History
   historyGet: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET),
-  historyClear: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_CLEAR),
   onHistoryUpdated: (callback: (added: boolean) => void): Unsubscribe => subscribe<boolean>(IPC_CHANNELS.HISTORY_UPDATED, callback),
+  historyClear: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_CLEAR),
   historySearch: (query: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_SEARCH, query),
 
   // Lyrics (duration in seconds sharpens source matching when known)
@@ -147,8 +147,8 @@ const api = {
     subscribe<unknown>(IPC_CHANNELS.LSYNC_EVENT, callback),
 
   // Playlist download
-  downloadPlaylist: (playlistUrl: string, pageToken?: string): Promise<void> =>
-    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_PLAYLIST, playlistUrl, pageToken || ''),
+  downloadPlaylist: (playlistUrl: string, pageToken?: string, retry = false): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_PLAYLIST, playlistUrl, pageToken || '', retry),
 
   // Sidebar
   onSidebarToggle: (callback: () => void): Unsubscribe =>
@@ -190,6 +190,12 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_QUEUE_PAUSE),
   downloadQueueResume: (): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_QUEUE_RESUME),
+  downloadQueueGet: (): Promise<unknown> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_QUEUE_GET),
+  downloadQueueCancel: (trackId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_QUEUE_CANCEL, trackId),
+  downloadQueueRetry: (trackId: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DOWNLOAD_QUEUE_RETRY, trackId),
   onDownloadQueueState: (callback: (state: unknown) => void): Unsubscribe =>
     subscribe<unknown>(IPC_CHANNELS.DOWNLOAD_QUEUE_STATE, callback),
 
