@@ -24,7 +24,7 @@ export const STORE_KEYS: ReadonlySet<string> = new Set([
 
 export const READ_ONLY_STORE_KEYS: ReadonlySet<string> = new Set([
   'adblocker.blockedCount', 'adblocker.remoteDomains', 'adblocker.lastUpdated',
-  'downloader', 'downloader.outputDir', 'downloader.history', 'history', 'offlineCache', 'offlineCache.tracks',
+  'downloader', 'downloader.outputDir', 'downloader.history', 'history', 'history.tracks', 'history.stats', 'offlineCache', 'offlineCache.tracks',
 ]);
 
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([

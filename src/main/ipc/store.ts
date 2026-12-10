@@ -196,8 +196,6 @@ export function setupStoreIPC(mainWindow: BrowserWindow): void {
     validateStoreKey(key);
     if (READ_ONLY_STORE_KEYS.has(key)) throw new Error('Store key is read-only');
     validateStoreValue(key, value);
-    if (key === 'history.tracks') { getHistoryFile().setTracks(value as unknown[]); return; }
-    if (key === 'history.stats') { getHistoryFile().setStats(value as Record<string, unknown>); return; }
     s.set(key, value);
   });
 

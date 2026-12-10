@@ -7,6 +7,7 @@
 import fs from 'fs';
 import path from 'path';
 import { emptyHistoryStats } from '../../shared/constants';
+import type { HistoryStats, HistoryTrack } from '../../shared/types';
 
 export interface HistoryData {
   tracks: unknown[];
@@ -64,6 +65,48 @@ export class HistoryFile {
     this.schedule();
   }
 
+  record(track: HistoryTrack | undefined, seconds: number, limit: number): void {
+    const data = this.load();
+    if (data.stats.dataVersion !== 1 || (data.tracks.length && data.stats.tracksTotal === 0)) {
+      const initialized = emptyHistoryStats();
+      for (const entry of data.tracks) {
+        if (entry && typeof entry === 'object' && 'title' in entry) {
+          const saved = entry as HistoryTrack;
+          this.count(initialized, saved);
+          initialized.secondsTotal += Math.max(0, Number(saved.duration) || 0);
+        }
+      }
+      data.stats = initialized as unknown as Record<string, unknown>;
+    }
+    const stats = data.stats as unknown as HistoryStats;
+    if (track) {
+      data.tracks.push(track);
+      const keep = limit > 0 ? Math.min(limit, MAX_HISTORY_TRACKS) : MAX_HISTORY_TRACKS;
+      if (data.tracks.length > keep) data.tracks.splice(0, data.tracks.length - keep);
+      this.count(stats, track);
+    }
+    if (Number.isFinite(seconds) && seconds > 0) stats.secondsTotal = (Number(stats.secondsTotal) || 0) + seconds;
+    this.schedule();
+  }
+
+  private count(stats: HistoryStats, track: HistoryTrack): void {
+    const increment = (record: Record<string, number>, key: string) => {
+      if (!key) return;
+      Object.defineProperty(record, key, { value: (Object.hasOwn(record, key) ? record[key] : 0) + 1, writable: true, enumerable: true, configurable: true });
+    };
+    stats.artists ??= {};
+    stats.days ??= {};
+    stats.tracks ??= {};
+    stats.tracksTotal = (Number(stats.tracksTotal) || 0) + 1;
+    increment(stats.artists, track.artist);
+    increment(stats.days, track.timestamp?.slice(0, 10));
+    const key = track.trackUrl || `${track.artist}|${track.title}`;
+    const previous = Object.hasOwn(stats.tracks, key) ? stats.tracks[key] : undefined;
+    Object.defineProperty(stats.tracks, key, { value: {
+      count: (previous?.count || 0) + 1, title: track.title, artist: track.artist,
+      artworkUrl: track.artworkUrl || previous?.artworkUrl || '', url: track.trackUrl,
+    }, writable: true, enumerable: true, configurable: true });
+  }
   /** Write now (quit, migration). Atomic: a crash mid-write keeps the old file. */
   flush(): void {
     if (this.timer) { clearTimeout(this.timer); this.timer = null; }
