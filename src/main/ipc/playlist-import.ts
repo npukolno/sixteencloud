@@ -182,6 +182,7 @@ async function prepareWindow(show: boolean): Promise<BrowserWindow> {
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   const win = new BrowserWindow({
     width: 1100, height: 800, show, autoHideMenuBar: true, title: 'SixteenCloud',
+    icon: path.join(__dirname, '../../../assets/icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { partition: IMPORT_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   win.webContents.setUserAgent(CHROME_UA);
