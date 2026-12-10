@@ -498,7 +498,7 @@ export function getLyricsOverlayScript(): string {
           '#sc-lyrics-fs .sc-fs-plain{white-space:pre-wrap;font-size:clamp(18px,2.2vw,28px);font-weight:600;line-height:1.6;color:rgba(255,255,255,.9)}' +
           '#sc-lyrics-fs .sc-fs-msg{opacity:.6;font-size:18px;margin-top:20vh}' +
           '.sc-lyr-tools .sc-lyr-row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}' +
-          '.sc-lyr-offset{display:flex;align-items:center;gap:6px}.sc-lyr-offset span{min-width:46px;text-align:center;font-size:12px;color:var(--sc-text-muted)}' +
+          '.sc-lyr-offset{display:flex;align-items:center;gap:8px;margin:6px 0 10px}.sc-lyr-offset .sc-overlay-btn{min-width:40px;padding:8px 12px}.sc-lyr-offset span{min-width:46px;text-align:center;font-size:12px;color:var(--sc-text-muted)}' +
           '.sc-lyr-search{display:flex;gap:6px;margin:6px 0}.sc-lyr-search input{flex:1;min-width:0}' +
           '#sc-lyr-cands{max-height:280px;overflow-y:auto}' +
           '.sc-lyr-cand{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--sc-border,rgba(255,255,255,.08))}' +

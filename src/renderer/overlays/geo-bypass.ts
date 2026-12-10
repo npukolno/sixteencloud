@@ -257,6 +257,12 @@ export function getGeoBypassOverlayScript(): string {
             applyBtn.disabled = false;
             applyBtn.textContent = _t('geo.apply_reload');
           }, 2000);
+        }).catch(function(e) {
+          applyBtn.disabled = false;
+          applyBtn.textContent = _t('geo.apply_reload');
+          testResult.style.display = 'flex';
+          testDot.className = 'sc-overlay-status-dot red';
+          testText.textContent = String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
         });
       });
 

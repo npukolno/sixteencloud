@@ -949,7 +949,8 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-btn-secondary:hover {
-  background: var(--sc-border-strong);
+  background: var(--sc-surface-raised);
+  filter: brightness(1.35);
 }
 
 .sc-overlay-btn-danger {
