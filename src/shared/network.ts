@@ -4,7 +4,9 @@
 
 export type DohMode = 'off' | 'automatic' | 'secure';
 export type DohProvider = 'cloudflare' | 'google' | 'quad9' | 'adguard' | 'custom';
-export type DesyncMethod = 'alias' | 'tlsrec' | 'split' | 'both';
+export type DesyncMethod = 'auto' | 'alias' | 'tlsrec' | 'split' | 'both';
+/** What the proxy does with one connection. */
+export type Strategy = 'none' | 'alias' | 'tlsrec' | 'split' | 'both';
 export type AntiDpiScope = 'soundcloud' | 'all';
 
 export interface NetworkSettings {
@@ -17,7 +19,7 @@ export interface NetworkSettings {
 }
 
 export const DOH_MODES: readonly DohMode[] = ['off', 'automatic', 'secure'];
-export const DESYNC_METHODS: readonly DesyncMethod[] = ['alias', 'both', 'tlsrec', 'split'];
+export const DESYNC_METHODS: readonly DesyncMethod[] = ['auto', 'alias', 'both', 'tlsrec', 'split'];
 export const ANTI_DPI_SCOPES: readonly AntiDpiScope[] = ['soundcloud', 'all'];
 
 export const DOH_PROVIDERS: Readonly<Record<Exclude<DohProvider, 'custom'>, readonly string[]>> = {
@@ -51,7 +53,7 @@ export const NETWORK_DEFAULTS: NetworkSettings = {
   dohProvider: 'cloudflare',
   dohCustom: '',
   antiDpi: false,
-  antiDpiMethod: 'alias',
+  antiDpiMethod: 'auto',
   antiDpiScope: 'soundcloud',
 };
 
@@ -146,7 +148,7 @@ export function findSni(buf: Uint8Array): { start: number; length: number } | nu
  * the host name, 'split' sends it as two TCP writes cut at the same point,
  * 'both' does both. Each returned chunk is meant for its own TCP write.
  */
-export function splitClientHello(buf: Uint8Array, method: Exclude<DesyncMethod, 'alias'>): Uint8Array[] {
+export function splitClientHello(buf: Uint8Array, method: 'tlsrec' | 'split' | 'both'): Uint8Array[] {
   const sni = findSni(buf);
   if (!sni) return [buf];
   const cut = sni.start + (sni.length > 1 ? 1 : 0);
@@ -172,4 +174,29 @@ export function splitClientHello(buf: Uint8Array, method: Exclude<DesyncMethod, 
   joined.set(first);
   joined.set(tail, first.length);
   return [joined];
+}
+
+/** Hosts the automatic mode tests, with a path whose answer is big enough to show a stalled connection. */
+export const ROUTE_PROBES: ReadonlyArray<{ host: string; path: string }> = [
+  { host: 'soundcloud.com', path: '/' },
+  { host: 'i1.sndcdn.com', path: '/' },
+  { host: 'api-v2.soundcloud.com', path: '/' },
+  { host: 'a-v2.sndcdn.com', path: '/' },
+  { host: 'playback.media-streaming.soundcloud.cloud', path: '/' },
+];
+
+/** Order the automatic mode tries: the cheapest route that works wins. */
+export function strategyCandidates(host: string, hasAlias = !!sniAlias(host)): Strategy[] {
+  return hasAlias ? ['none', 'alias', 'tlsrec', 'both', 'split'] : ['none', 'tlsrec', 'both', 'split'];
+}
+
+/** The probed host whose result applies to `host` (hosts on the same CDN behave alike). */
+export function routeGroup(host: string): string | null {
+  const name = host.toLowerCase().replace(/[.]$/, '');
+  if (ROUTE_PROBES.some(p => p.host === name)) return name;
+  if (name === 'www.soundcloud.com') return 'soundcloud.com';
+  if (/[.]sndcdn[.]com$/.test(name)) return 'a-v2.sndcdn.com';
+  if (/(^|[.])soundcloud[.]cloud$/.test(name)) return 'playback.media-streaming.soundcloud.cloud';
+  if (/[.]soundcloud[.]com$/.test(name)) return 'api-v2.soundcloud.com';
+  return null;
 }

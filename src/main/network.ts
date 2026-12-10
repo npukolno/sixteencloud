@@ -1,6 +1,8 @@
 import { app, ipcMain, session, type BrowserWindow, type Session } from 'electron';
 import { CHROME_UA, IPC_CHANNELS } from '../shared/constants';
-import { SNI_ALIASES, antiDpiPacScript, dohServers, normalizeNetworkSettings, type NetworkSettings } from '../shared/network';
+import net from 'net';
+import { SNI_ALIASES, antiDpiPacScript, dohServers, normalizeNetworkSettings, routeGroup, sniAlias, type NetworkSettings, type Strategy } from '../shared/network';
+import { pickRoutes } from './route-probe';
 import { startAntiDpiProxy, type AntiDpiProxy } from './anti-dpi';
 import { dialThroughProxy, proxyNeedsBridge } from './upstream';
 import { createLocalIdentity, type LocalIdentity } from './self-signed';
@@ -50,11 +52,64 @@ async function resolveForProxy(host: string): Promise<string[]> {
   return endpoints.map(e => e.address).sort((a, b) => Number(a.includes(':')) - Number(b.includes(':')));
 }
 
+// --- Automatic mode: per host group, the route that works on this network ---
+
+const ROUTE_TTL_MS = 6 * 3600_000;
+let routes = new Map<string, Strategy | null>();
+let routesAt = 0;
+let routesProbe: Promise<Map<string, Strategy | null>> | null = null;
+const failures = new Map<string, number[]>();
+
+function strategyFor(host: string): Strategy {
+  const current = settings();
+  if (!current.antiDpi) return 'none';
+  if (current.antiDpiMethod !== 'auto') return current.antiDpiMethod;
+  const group = routeGroup(host);
+  return (group && routes.get(group)) || (sniAlias(host) ? 'alias' : 'none');
+}
+
+/** Dial the way the app's traffic leaves: through the geo proxy if one is on, else directly (DNS over DoH). */
+async function dialOut(host: string, port: number): Promise<net.Socket> {
+  const geo = getStore()?.get('geoBypass');
+  if (geo?.enabled && geo.proxyUrl) return dialThroughProxy(geo.proxyUrl, host, port);
+  const [address] = await resolveForProxy(host);
+  if (!address) throw new Error(`cannot resolve ${host}`);
+  return new Promise((resolve, reject) => {
+    const socket = net.connect({ host: address, port });
+    socket.once('connect', () => { socket.removeListener('error', reject); resolve(socket); });
+    socket.once('error', reject);
+  });
+}
+
+/** Re-test the routes; concurrent callers share one run. */
+export function refreshRoutes(): Promise<Map<string, Strategy | null>> {
+  routesProbe ??= pickRoutes({ dial: dialOut }).then(found => {
+    routes = found;
+    routesAt = Date.now();
+    logInfo(`[Network] Auto routes: ${[...found].map(([host, strategy]) => `${host}=${strategy ?? 'blocked'}`).join(', ')}`);
+    return found;
+  }).finally(() => { routesProbe = null; });
+  return routesProbe;
+}
+
+/** Three failed tunnels to one host group within a minute mean the network changed: test again. */
+function noteFailure(host: string): void {
+  if (settings().antiDpiMethod !== 'auto') return;
+  const group = routeGroup(host);
+  if (!group) return;
+  const now = Date.now();
+  const recent = (failures.get(group) || []).filter(t => now - t < 60_000);
+  recent.push(now);
+  failures.set(group, recent);
+  if (recent.length >= 3 && now - routesAt > 120_000) { failures.clear(); void refreshRoutes(); }
+}
+
 function ensureProxy(): Promise<AntiDpiProxy> {
   if (proxy) return Promise.resolve(proxy);
   proxyStarting ??= startAntiDpiProxy({
     resolve: resolveForProxy,
-    method: () => settings().antiDpiMethod,
+    strategy: strategyFor,
+    onFailure: noteFailure,
     identity: localIdentity(),
     log: message => logWarn(message),
   }).then(started => {
@@ -76,10 +131,11 @@ async function stopProxy(): Promise<void> {
  * Chromium cannot send to SOCKS5 proxies (and has nobody to ask for HTTP ones).
  * With anti-DPI on, the ClientHello is split before it enters the proxy.
  */
-function startBridge(proxyUrl: string, method = () => settings().antiDpi ? settings().antiDpiMethod : 'none' as const): Promise<AntiDpiProxy> {
+function startBridge(proxyUrl: string, strategy: (host: string) => Strategy = strategyFor): Promise<AntiDpiProxy> {
   return startAntiDpiProxy({
     resolve: resolveForProxy,
-    method,
+    strategy,
+    onFailure: noteFailure,
     connect: (host, port) => dialThroughProxy(proxyUrl, host, port),
     identity: localIdentity(),
     log: message => logWarn(message),
@@ -138,6 +194,7 @@ async function apply(): Promise<void> {
   const net = settings();
   app.configureHostResolver({ secureDnsMode: net.dohMode, secureDnsServers: dohServers(net) });
   const config = await proxyConfig(net);
+  if (net.antiDpi && net.antiDpiMethod === 'auto' && Date.now() - routesAt > ROUTE_TTL_MS) void refreshRoutes();
   const key = JSON.stringify(config);
   if (key === appliedProxy) return;
   const first = !appliedProxy;
@@ -229,6 +286,8 @@ export interface NetworkTestResult {
   antiDpi: Probe[];
   /** Playback through the route the app uses right now. */
   audio: Probe;
+  /** Automatic mode: the route chosen for each host group (null: nothing worked). */
+  routes: Record<string, Strategy | null>;
 }
 
 export async function testNetwork(): Promise<NetworkTestResult> {
@@ -241,15 +300,16 @@ export async function testNetwork(): Promise<NetworkTestResult> {
   const geo = getStore()?.get('geoBypass');
   const via = geo?.enabled && geo.proxyUrl ? geo.proxyUrl : '';
   const temporary = !via && !proxy;
+  if (settings().antiDpiMethod === 'auto') await refreshRoutes();
   const plain = via ? await startBridge(via, () => 'none') : null;
-  const tunnel = via ? await startBridge(via, () => settings().antiDpiMethod) : await ensureProxy();
+  const tunnel = via ? await startBridge(via) : await ensureProxy();
   try {
     const [direct, antiDpi] = await Promise.all([
       probeAll(plain ? bridgeRoute(plain.port) : { mode: 'direct' }),
       probeAll(bridgeRoute(tunnel.port)),
     ]);
     const audio = await probeAudio();
-    return { dns, direct, antiDpi, audio };
+    return { dns, direct, antiDpi, audio, routes: Object.fromEntries(routes) };
   } finally {
     if (via) { await plain?.close(); await tunnel.close(); } else if (temporary && !proxyInUse) await stopProxy();
   }

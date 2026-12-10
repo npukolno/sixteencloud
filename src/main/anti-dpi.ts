@@ -5,13 +5,15 @@
 import net from 'net';
 import tls from 'tls';
 import { setTimeout as delay } from 'timers/promises';
-import { sniAlias, splitClientHello, type DesyncMethod } from '../shared/network';
+import { sniAlias, splitClientHello, type Strategy } from '../shared/network';
 
 export interface AntiDpiOptions {
   /** Resolve a host name to addresses, preferred first. */
   resolve: (host: string) => Promise<string[]>;
-  /** 'none' tunnels without touching the ClientHello (plain proxy bridge). */
-  method: () => DesyncMethod | 'none';
+  /** How to carry a connection to `host`; 'none' tunnels without touching the ClientHello. */
+  strategy: (host: string) => Strategy;
+  /** Called when a tunnel to `host` could not be opened (the automatic mode re-tests on repeated failures). */
+  onFailure?: (host: string) => void;
   /** Open the upstream connection another way (e.g. through the user's SOCKS5 proxy). */
   connect?: (host: string, port: number) => Promise<net.Socket>;
   log?: (message: string) => void;
@@ -128,7 +130,7 @@ export function startAntiDpiProxy(options: AntiDpiOptions): Promise<AntiDpiProxy
 
   async function tunnel(client: net.Socket, host: string, port: number, rest: Buffer): Promise<void> {
     if (!options.allowLoopback && (isLoopback(host) || host === 'localhost')) throw new Error(`refused ${host}`);
-    const method = options.method();
+    const method = options.strategy(host);
     const aliasHost = method === 'alias' && options.identity && port === 443 && !rest.length ? (options.alias ?? sniAlias)(host) : null;
     if (aliasHost) return aliasTunnel(client, aliasHost, port, options.identity!);
     const upstream = await dial(host, port);
@@ -167,6 +169,7 @@ export function startAntiDpiProxy(options: AntiDpiOptions): Promise<AntiDpiProxy
       if (!target) { client.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n'); return; }
       tunnel(client, target.host, target.port, head.subarray(end + 4)).catch(error => {
         stats.failed++;
+        options.onFailure?.(target.host);
         options.log?.(`[AntiDPI] ${target.host}:${target.port} failed: ${error instanceof Error ? error.message : String(error)}`);
         if (!client.destroyed) client.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n');
       });
