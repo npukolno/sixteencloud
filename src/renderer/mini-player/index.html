@@ -26,8 +26,8 @@ body{font-family:'Google Sans','Google Sans Text',-apple-system,'Segoe UI',Inter
 .header{position:relative;height:32px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--sc-border);-webkit-app-region:drag}
 .header-title{flex:1;text-align:right;font-size:11px;font-weight:500;letter-spacing:.2px;color:var(--sc-text-muted);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* macOS-style window dots, the same as the overlay windows. */
-.win{display:flex;gap:8px;align-items:center;-webkit-app-region:no-drag}
-.win button{width:12px;height:12px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:rgba(0,0,0,.6);transition:filter .12s}
+.win{position:relative;z-index:2;display:flex;gap:8px;align-items:center;-webkit-app-region:no-drag}
+.win button{-webkit-app-region:no-drag;width:12px;height:12px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:rgba(0,0,0,.6);transition:filter .12s}
 .win button.close{background:#ff5f57}
 .win button.hide{background:#febc2e}
 .win button.open{background:#28c840}
