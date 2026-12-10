@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { planEviction } from '../dist/main/offline-cache-policy.js';
 
+test('pinned tracks survive eviction even if the configured limit is smaller', () => {
+  const keep = { trackId: 'pinned', cachedAt: '2025-01-01', fileSize: 20, pinned: true };
+  const loose = { trackId: 'normal', cachedAt: '2025-02-01', fileSize: 15 };
+  assert.deepEqual(planEviction([keep, loose], 10), { keep: [keep], evict: [loose] });
+});
+
 const MB = 1024 * 1024;
 const entry = (id, day, mb) => ({ trackId: id, cachedAt: `2026-01-${String(day).padStart(2, '0')}T00:00:00Z`, fileSize: mb * MB });
 

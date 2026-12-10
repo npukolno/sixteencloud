@@ -26,6 +26,7 @@ export function getOfflineOverlayHTML(): string {
           <input type="range" id="sc-offline-maxsize" min="100" max="2000" step="100" value="500" style="width: 100%; margin-top: 6px; accent-color: var(--sc-accent);">
         </div>
         <div id="sc-offline-status" style="color: var(--sc-text-muted); font-size: 13px; margin-bottom: 12px;"></div>
+        <button class="sc-overlay-btn sc-overlay-btn-full" id="sc-offline-player">${t('offline.open_player')}</button>
       </div>
 
       <div class="sc-overlay-group" style="margin-top: 16px;">
@@ -41,7 +42,7 @@ export function getOfflineOverlayHTML(): string {
 }
 
 export function getOfflineOverlayScript(): string {
-  const _tr = JSON.stringify(getScriptTranslations(['offline.status_text']));
+  const _tr = JSON.stringify(getScriptTranslations(['offline.status_text', 'offline.play', 'downloader.remove']));
   return `
     (function() {
       var panel = document.querySelector('[data-overlay="offline-cache"]');
@@ -62,6 +63,7 @@ export function getOfflineOverlayScript(): string {
       var listEl = panel.querySelector('#sc-offline-list');
       var emptyEl = panel.querySelector('#sc-offline-empty');
       var clearBtn = panel.querySelector('#sc-offline-clear');
+      panel.querySelector('#sc-offline-player').addEventListener('click', function() { api.openOfflinePlayer(); });
 
       // Load settings
       api.storeGet('offlineCache.enabled').then(function(v) { enabledCb.checked = !!v; });
@@ -115,7 +117,8 @@ export function getOfflineOverlayScript(): string {
               '<div style="font-size:13px;color:var(--sc-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + window.__scEscapeHtml(t.title) + '</div>' +
               '<div style="font-size:11px;color:var(--sc-text-muted);">' + window.__scEscapeHtml(t.artist) + ' — ' + window.__scEscapeHtml(formatSize(t.fileSize)) + '</div>' +
               '</div>' +
-              '<button class="sc-overlay-btn-icon sc-offline-remove" data-id="' + window.__scEscapeHtml(t.trackId) + '" style="color:var(--sc-text-muted);font-size:16px;cursor:pointer;" title="Remove" data-sc-icon="x" aria-label="Remove"></button>';
+              '<button class="sc-overlay-btn-icon" data-play="' + window.__scEscapeHtml(t.trackId) + '" title="' + _t('offline.play') + '" aria-label="' + _t('offline.play') + '" data-sc-icon="play"></button>' +
+              '<button class="sc-overlay-btn-icon sc-offline-remove" data-id="' + window.__scEscapeHtml(t.trackId) + '" style="color:var(--sc-text-muted);font-size:16px;cursor:pointer;" title="' + _t('downloader.remove') + '" data-sc-icon="x" aria-label="' + _t('downloader.remove') + '"></button>';
             listEl.appendChild(li);
           });
 
@@ -129,6 +132,14 @@ export function getOfflineOverlayScript(): string {
           });
         });
       }
+
+      listEl.addEventListener('click', function(event) {
+        var button = event.target.closest('[data-play]');
+        if (button) api.openOfflinePlayer(button.dataset.play);
+      });
+      new MutationObserver(function() {
+        if (panel.classList.contains('active')) { loadStatus(); loadList(); }
+      }).observe(panel, { attributes: true, attributeFilter: ['class'] });
 
       clearBtn.addEventListener('click', function() {
         api.offlineCacheClear().then(function() {

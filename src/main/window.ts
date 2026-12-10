@@ -8,7 +8,6 @@ import { AUTH_PRELOAD, trackAuthWindow } from './auth-windows';
 import { logInfo, logWarn } from './logger';
 import { runInPage } from './page';
 
-const SPLASH_MIN_MS = 1200; // logo, wordmark and spinner are in by ~1.1 s (splash.html)
 const SPLASH_FADE_MS = 320; // .fade-out in splash.html runs 0.3 s
 const REVEAL_FALLBACK_MS = 4000; // error pages may never get overlays
 const FORCE_SHOW_MS = 12000;
@@ -111,29 +110,33 @@ function installNavigationGuards(win: BrowserWindow): void {
   });
 }
 
-function installLoadRecovery(win: BrowserWindow): void {
+function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void): void {
   let loadFailureCount = 0;
+  let waitingForReconnect = false;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
     // Aborted requests (user navigated away) and subframe errors are normal.
-    if (errorCode === -3 || !isMainFrame) return;
+    if (errorCode === -3 || !isMainFrame || waitingForReconnect) return;
     loadFailureCount += 1;
-    // Give up after a few attempts (e.g. offline) instead of reloading forever.
-    if (loadFailureCount > 5) {
-      logWarn(`[SixteenCloud] Page load keeps failing (${errorCode}) after ${loadFailureCount} attempts; not retrying.`);
+    if ([-106, -105, -109, -118].includes(errorCode) || loadFailureCount === 3) {
+      clearTimeout(retry);
+      waitingForReconnect = true;
+      onUnavailable?.();
       return;
     }
-    logInfo(`[SixteenCloud] Page load failed (${errorCode}), attempt ${loadFailureCount}/5: ${validatedURL}`);
-    setTimeout(() => { if (!win.isDestroyed()) win.loadURL(SOUNDCLOUD_URL); }, 2000);
+    logInfo(`[SixteenCloud] Page load failed (${errorCode}), attempt ${loadFailureCount}/3: ${validatedURL}`);
+    clearTimeout(retry);
+    retry = setTimeout(() => { if (!win.isDestroyed()) void win.loadURL(SOUNDCLOUD_URL).catch(() => {}); }, 2000);
   });
-  // A non-SoundCloud page (e.g. Electron's default) means something went wrong.
   win.webContents.on('did-finish-load', () => {
-    loadFailureCount = 0;
     const url = win.webContents.getURL();
-    if (!isTrustedSoundCloudUrl(url)) {
-      logInfo(`[SixteenCloud] Non-SoundCloud page loaded (${url}), redirecting...`);
-      win.loadURL(SOUNDCLOUD_URL);
+    if (isTrustedSoundCloudUrl(url)) {
+      clearTimeout(retry);
+      loadFailureCount = 0;
+      waitingForReconnect = false;
     }
   });
+  win.once('closed', () => clearTimeout(retry));
 }
 
 export interface MainWindowOptions {
@@ -143,6 +146,7 @@ export interface MainWindowOptions {
    * the window is revealed once everything queued has run.
    */
   injectPage: (win: BrowserWindow) => void;
+  onUnavailable?: () => void;
 }
 
 export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
@@ -182,8 +186,6 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
     }
   });
 
-  win.loadURL(SOUNDCLOUD_URL);
-  installLoadRecovery(win);
   installNavigationGuards(win);
 
   // The splash stays up until SoundCloud has painted and our overlays are in,
@@ -193,9 +195,11 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
   let painted = false;
   let overlaysReady = false;
   let revealed = false;
+  let networkUnavailable = false;
   const reveal = () => {
-    if (revealed || win.isDestroyed()) return;
+    if (revealed || networkUnavailable || win.isDestroyed()) return;
     revealed = true;
+    logInfo(`[SixteenCloud] Window ready after ${Date.now() - shownAt} ms`);
     fadeOutSplash(splash);
     splash = null;
     if (getStore()?.get('settings.startMinimized')) {
@@ -206,8 +210,20 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
     win.focus();
   };
   const revealWhenReady = () => {
-    if (painted && overlaysReady) setTimeout(reveal, Math.max(0, shownAt + SPLASH_MIN_MS - Date.now()));
+    if (painted && overlaysReady) reveal();
   };
+  const onUnavailable = opts.onUnavailable;
+  installLoadRecovery(win, onUnavailable && (() => {
+    networkUnavailable = true;
+    fadeOutSplash(splash);
+    splash = null;
+    onUnavailable();
+  }));
+  win.webContents.on('did-finish-load', () => {
+    if (!networkUnavailable || !isTrustedSoundCloudUrl(win.webContents.getURL())) return;
+    networkUnavailable = false;
+    revealWhenReady();
+  });
   win.once('ready-to-show', () => {
     logInfo(`[SixteenCloud] ready-to-show fired after ${Date.now() - shownAt} ms`);
     painted = true;
@@ -248,5 +264,6 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
     else if (cmd === 'browser-forward' && history.canGoForward()) history.goForward();
   });
 
+  void win.loadURL(SOUNDCLOUD_URL).catch(() => {});
   return win;
 }

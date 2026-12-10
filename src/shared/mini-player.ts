@@ -19,6 +19,7 @@ export const MINI_STRING_KEYS = [
 ] as const;
 
 export interface MiniPlayerState {
+  source?: 'soundcloud' | 'offline';
   title?: string;
   artist?: string;
   artworkUrl?: string;
@@ -28,6 +29,7 @@ export interface MiniPlayerState {
   position?: number;
   duration?: number;
   volume?: number;
+  playbackRate?: number;
   theme?: Partial<Record<typeof MINI_THEME_TOKENS[number], string>>;
   strings?: Record<string, string>;
 }

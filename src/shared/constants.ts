@@ -323,6 +323,11 @@ export const IPC_CHANNELS = {
   OFFLINE_CACHE_CLEAR: 'offline:clear',
   OFFLINE_CACHE_STATUS: 'offline:status',
   OFFLINE_CACHE_URL: 'offline:cache-url',
+  OFFLINE_PLAYER_OPEN: 'offline:player-open',
+  OFFLINE_PLAYER_STATE: 'offline:player-state',
+  OFFLINE_PLAYER_COMMAND: 'offline:player-command',
+  OFFLINE_PLAYER_PIN: 'offline:player-pin',
+  OFFLINE_PLAYER_RETRY: 'offline:player-retry',
   MINI_PLAYER_TOGGLE: 'mini:toggle',
   MINI_PLAYER_UPDATE: 'mini:update',
 } as const;

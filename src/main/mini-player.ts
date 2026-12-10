@@ -1,16 +1,20 @@
 import { BrowserWindow, ipcMain, screen } from 'electron';
 import path from 'path';
 import { execFile } from 'child_process';
+import { pathToFileURL } from 'url';
 import { CHROME_UA, IPC_CHANNELS } from '../shared/constants';
 import { getScriptTranslations } from '../shared/i18n';
 import { MINI_ACTIONS, MINI_STRING_KEYS, MINI_THEME_TOKENS, type MiniAction } from '../shared/mini-player';
-import { clickScript, scJs } from '../shared/sc-selectors';
+import { clickScript } from '../shared/sc-selectors';
+import { sendOfflineCommand, subscribePlayback, type ActivePlayback, type OfflineCommand } from './playback';
+import { assertMainRenderer } from './ipc/guard';
 import { getStore } from './ipc';
 import { logInfo, logWarn } from './logger';
 
 const MINI_PLAYER_WIDTH = 400;
 const MINI_PLAYER_HEIGHT = 134;
 const MINI_WINDOW_TITLE = 'SixteenCloud Mini Player';
+const MINI_HTML = path.join(__dirname, '../renderer/mini-player/index.html');
 const SYNC_INTERVAL_MS = 1000;
 
 let miniPlayerWindow: BrowserWindow | null = null;
@@ -18,19 +22,18 @@ let getMainWindow: () => BrowserWindow | null = () => null;
 let syncTimer: NodeJS.Timeout | null = null;
 let lastMiniState = '';
 let strings: Record<string, string> = {};
+let playback: ActivePlayback | undefined;
+let observedAt = 0;
+let theme: Record<string, string> = {};
+let themePending = false;
 
-/** Read playback state, liked flag and theme tokens from the main page in one round trip. */
-const STATE_SCRIPT = `(function() {
+/** The player state is pushed by the page. Only theme colours need a separate read. */
+const THEME_SCRIPT = `(function() {
   try {
-    if (!window.__scPlayerState) return null;
-    var s = window.__scPlayerState() || {};
-    var like = document.querySelector(${scJs('LIKE')});
-    s.isLiked = !!(like && like.classList.contains('sc-button-selected'));
     var cs = getComputedStyle(document.body || document.documentElement);
     var theme = {};
     ${JSON.stringify(MINI_THEME_TOKENS)}.forEach(function(k) { var v = cs.getPropertyValue(k).trim(); if (v) theme[k] = v; });
-    s.theme = theme;
-    return JSON.stringify(s);
+    return theme;
   } catch (e) { return null; }
 })()`;
 
@@ -45,21 +48,32 @@ function liveMini(): BrowserWindow | null {
 
 function pushMiniPlayerState(): void {
   const mini = liveMini();
+  if (!mini?.isVisible()) return;
+  const signature = JSON.stringify([playback, theme]);
+  if (signature === lastMiniState) return;
+  lastMiniState = signature;
+  const position = playback ? playback.position + (playback.isPlaying ? Math.max(0, Date.now() - observedAt) / 1000 * playback.playbackRate : 0) : 0;
+  const adjusted = playback?.duration ? Math.min(playback.duration, position) : position;
+  try { mini.webContents.send(IPC_CHANNELS.MINI_PLAYER_UPDATE, { ...playback, position: adjusted, theme, strings }); }
+  catch { /* window went away mid-flight */ }
+}
+
+function refreshTheme(): void {
   const main = liveMain();
-  if (!mini || !main) return;
-  main.webContents.executeJavaScript(STATE_SCRIPT).then((raw: unknown) => {
-    if (typeof raw !== 'string' || raw === lastMiniState) return;
-    lastMiniState = raw;
-    const target = liveMini();
-    if (!target) return;
-    try {
-      target.webContents.send(IPC_CHANNELS.MINI_PLAYER_UPDATE, { ...JSON.parse(raw), strings });
-    } catch { /* window went away mid-flight */ }
-  }).catch(() => {});
+  if (!liveMini()?.isVisible() || !main || themePending) return;
+  themePending = true;
+  main.webContents.executeJavaScript(THEME_SCRIPT).then((raw: unknown) => {
+    if (!raw || typeof raw !== 'object') return;
+    theme = raw as Record<string, string>;
+    pushMiniPlayerState();
+  }).catch(() => {}).finally(() => { themePending = false; });
 }
 
 function startSync(): void {
-  if (!syncTimer) syncTimer = setInterval(pushMiniPlayerState, SYNC_INTERVAL_MS);
+  lastMiniState = '';
+  pushMiniPlayerState();
+  refreshTheme();
+  if (!syncTimer) syncTimer = setInterval(refreshTheme, SYNC_INTERVAL_MS);
 }
 
 function stopSync(): void {
@@ -118,7 +132,16 @@ function focusMain(main: BrowserWindow): void {
 function handleAction(action: MiniAction, value: unknown): void {
   const main = liveMain();
   if (!main) return;
-  const run = (script: string) => { main.webContents.executeJavaScript(script).catch(() => {}); };
+  if (playback?.source === 'offline') {
+    if (action === 'open-track' || action === 'focus') { sendOfflineCommand('focus'); return; }
+    if (action === 'like' || action === 'lyrics') return;
+    const commands = ['play-pause', 'prev', 'next', 'volume', 'volume-step', 'seek', 'seek-by', 'mute'];
+    if (commands.includes(action)) { sendOfflineCommand(action as OfflineCommand, Number(value) || 0); return; }
+  }
+  const run = (script: string, refresh = true) => {
+    const after = refresh ? '\n;setTimeout(() => document.dispatchEvent(new Event("sixteencloud:playback-refresh")), 180);' : '';
+    void main.webContents.executeJavaScript(script + after).catch(() => {});
+  };
   const playerAction = (name: string) => run(`window.__scPlayerAction && window.__scPlayerAction(${JSON.stringify(name)})`);
   switch (action) {
     case 'play-pause': case 'prev': case 'next': case 'mute':
@@ -141,7 +164,7 @@ function handleAction(action: MiniAction, value: unknown): void {
       break;
     case 'lyrics':
       focusMain(main);
-      run(`(function(){var i=document.querySelector('[data-target="lyrics"]'); if (i) i.click();})();`);
+      run(`(function(){var i=document.querySelector('[data-target="lyrics"]'); if (i) i.click();})();`, false);
       break;
     case 'hide':
       liveMini()?.hide();
@@ -149,7 +172,7 @@ function handleAction(action: MiniAction, value: unknown): void {
     case 'open-track': {
       focusMain(main);
       const url = typeof value === 'string' ? value : '';
-      if (/^https:\/\/(www\.)?soundcloud\.com\//i.test(url)) run(`window.__scNavigate && window.__scNavigate(${JSON.stringify(url)})`);
+      if (/^https:\/\/(www\.)?soundcloud\.com\//i.test(url)) run(`window.__scNavigate && window.__scNavigate(${JSON.stringify(url)})`, false);
       break;
     }
     case 'focus':
@@ -159,16 +182,12 @@ function handleAction(action: MiniAction, value: unknown): void {
       liveMini()?.close();
       break;
   }
-  if (action !== 'close' && action !== 'focus' && action !== 'hide' && action !== 'lyrics') {
-    // The page needs a moment to apply the action; refresh sooner than the next tick.
-    setTimeout(pushMiniPlayerState, 120);
-    setTimeout(pushMiniPlayerState, 900);
-  }
 }
 
 const onMiniAction = (event: Electron.IpcMainEvent, action: unknown, value?: unknown) => {
   const mini = liveMini();
-  if (!mini || event.sender !== mini.webContents) return;
+  if (!mini || event.sender !== mini.webContents || event.senderFrame !== mini.webContents.mainFrame ||
+    event.senderFrame?.url !== pathToFileURL(MINI_HTML).href) return;
   if (typeof action !== 'string' || !(MINI_ACTIONS as readonly string[]).includes(action)) return;
   handleAction(action as MiniAction, value);
 };
@@ -208,7 +227,6 @@ export function createMiniPlayer(): void {
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
-      backgroundThrottling: false,
     },
   });
   miniPlayerWindow = mini;
@@ -221,7 +239,8 @@ export function createMiniPlayer(): void {
     try { mini.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); } catch { /* unsupported */ }
   };
   keepOnTop();
-  mini.on('show', () => { keepOnTop(); pinMiniPlayerOnHyprland(); });
+  mini.on('show', () => { keepOnTop(); pinMiniPlayerOnHyprland(); startSync(); });
+  mini.on('hide', stopSync);
   const main = liveMain();
   main?.on('enter-full-screen', keepOnTop);
   main?.on('leave-full-screen', keepOnTop);
@@ -238,7 +257,9 @@ export function createMiniPlayer(): void {
   });
   mini.on('close', saveBounds);
 
-  mini.loadFile(path.join(__dirname, '../renderer/mini-player/index.html')).catch((e: any) => logWarn('[MiniPlayer] load error:', e?.message));
+  mini.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mini.webContents.on('will-navigate', event => event.preventDefault());
+  mini.loadFile(MINI_HTML).catch((e: any) => logWarn('[MiniPlayer] load error:', e?.message));
   mini.webContents.on('did-fail-load', (_e, code, desc, url) => logWarn('[MiniPlayer] load failed:', code, desc, url));
   mini.webContents.on('did-finish-load', () => { lastMiniState = ''; pushMiniPlayerState(); });
   mini.once('ready-to-show', () => {
@@ -256,7 +277,6 @@ export function createMiniPlayer(): void {
     if (miniPlayerWindow === mini) miniPlayerWindow = null;
     stopSync();
   });
-  startSync();
 }
 
 export function toggleMiniPlayer(): void {
@@ -268,9 +288,16 @@ export function toggleMiniPlayer(): void {
 /** Register the mini-player IPC once; the window itself is created on demand. */
 export function setupMiniPlayer(mainWindowGetter: () => BrowserWindow | null): void {
   getMainWindow = mainWindowGetter;
+  subscribePlayback(snapshot => {
+    playback = snapshot;
+    observedAt = Date.now();
+    pushMiniPlayerState();
+  });
   ipcMain.on('mini:action', onMiniAction);
   ipcMain.on(IPC_CHANNELS.MINI_PLAYER_TOGGLE, (event) => {
     const main = liveMain();
-    if (main && event.sender === main.webContents) toggleMiniPlayer();
+    if (!main) return;
+    try { assertMainRenderer(event, main); } catch { return; }
+    toggleMiniPlayer();
   });
 }

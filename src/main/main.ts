@@ -4,6 +4,7 @@ import { createTray, destroyTray, setMiniPlayerToggle } from './tray';
 import { checkForUpdates, setupUpdaterIPC } from './updater';
 import { setupDiscordRPC, destroyDiscordRPC } from './discord';
 import { setupOfflineCache } from './offline-cache';
+import { registerOfflineScheme, setupOfflinePlayer } from './offline-player';
 import { configureLinuxPaths, setupLinuxDesktopIntegration, destroyLinuxDesktopIntegration } from './linux-integration';
 import { setupWindowsTaskbar } from './windows-taskbar';
 import { CHROME_UA } from '../shared/constants';
@@ -48,6 +49,7 @@ app.commandLine.appendSwitch('dns-over-https-mode', 'automatic');
 app.commandLine.appendSwitch('dns-over-https-server', 'https://1.1.1.1/dns-query');
 
 registerProtocolClient();
+registerOfflineScheme();
 installPulseIdentityShim();
 
 /** Everything injected into the SoundCloud page on each load, in order. */
@@ -101,11 +103,14 @@ app.whenReady().then(() => {
   migrateSettings();
 
   let pushPowerState: () => void = () => {};
+  let openOffline: (disconnected?: boolean) => void = () => {};
   const win = createMainWindow({
     splash: createSplash(),
     injectPage: (w) => injectPage(w, () => pushPowerState()),
+    onUnavailable: () => openOffline(true),
   });
   mainWindow = win;
+  setupPlayback(win);
   setupIPC(win);
 
   void setupGeoBypass();
@@ -116,12 +121,12 @@ app.whenReady().then(() => {
   setupOfflineCache(win);
   setupLinuxDesktopIntegration(win);
   setupMiniPlayer(() => mainWindow);
-  setupPlayback(win);
   registerNavigation(win);
   registerKeybinds(win, { toggleMiniPlayer });
   registerMediaKeys(win);
   setMiniPlayerToggle(toggleMiniPlayer);
-  createTray(win);
+  openOffline = setupOfflinePlayer(win);
+  createTray(win, () => openOffline());
   setupUpdaterIPC(win);
   if (getStore().get('settings.autoUpdate') !== false) checkForUpdates(win);
 

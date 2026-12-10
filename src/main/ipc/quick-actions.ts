@@ -1,9 +1,8 @@
 import { ipcMain, type BrowserWindow } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
 import { logWarn } from '../logger';
-import { cacheTrack } from '../offline-cache';
+import { cacheTrackFromUrl } from '../offline-cache';
 import { assertMainRenderer } from './guard';
-import { resolveTrackStream } from './soundcloud-api';
 import { validateOfflineQuickRequest } from './validators';
 
 /**
@@ -16,16 +15,7 @@ export function setupQuickActionsIPC(mainWindow: BrowserWindow): void {
     assertMainRenderer(event, mainWindow);
     const request = validateOfflineQuickRequest(raw);
     try {
-      const { audioUrl, trackData } = await resolveTrackStream(request.trackUrl);
-      const durationMs = Number((trackData as { duration?: unknown }).duration) || 0;
-      return await cacheTrack({
-        trackId: request.trackId,
-        title: request.title || String(trackData.title || '').slice(0, 500),
-        artist: request.artist || String(trackData.user?.username || '').slice(0, 500),
-        artworkUrl: request.artworkUrl,
-        duration: request.duration || durationMs / 1000,
-        audioUrl,
-      });
+      return await cacheTrackFromUrl(request.trackUrl, request);
     } catch (err: any) {
       logWarn('[QuickActions] offline save failed:', err?.message);
       return { success: false, error: String(err?.message || err) };

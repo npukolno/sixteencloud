@@ -214,6 +214,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.OFFLINE_CACHE_CLEAR),
   offlineCacheStatus: (): Promise<unknown> =>
     ipcRenderer.invoke(IPC_CHANNELS.OFFLINE_CACHE_STATUS),
+  openOfflinePlayer: (trackId?: string): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.OFFLINE_PLAYER_OPEN, trackId),
   /** Resolve and cache a track page URL (the main process finds the stream). */
   offlineCacheUrl: (request: { trackUrl: string; title?: string; artist?: string; artworkUrl?: string; duration?: number }): Promise<{ success: boolean; message?: string; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.OFFLINE_CACHE_URL, request),

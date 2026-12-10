@@ -192,6 +192,8 @@ api.onUpdate((info) => {
   const trackChanged = info.title !== previousTitle || Math.abs((info.duration || 0) - previousDuration) > 0.5;
 
   state = info;
+  (els.like as HTMLButtonElement).disabled = info.source === 'offline';
+  (els.lyrics as HTMLButtonElement).disabled = info.source === 'offline';
   duration = info.duration || 0;
   paintText();
   if (now >= pendingPlayUntil) paintPlay(!!info.isPlaying);
@@ -215,18 +217,30 @@ api.onUpdate((info) => {
   }
   lastTick = now;
   paintBars();
+  updateAnimation();
 });
 
+let animation = 0;
 function frame(timestamp: number): void {
+  animation = 0;
   if (!dragging && state && state.isPlaying) {
     if (!lastTick) lastTick = timestamp;
     const dt = (timestamp - lastTick) / 1000;
-    if (dt > 0 && dt < 2) displayPos += dt;
+    if (dt > 0 && dt < 2) displayPos += dt * (state.playbackRate || 1);
     if (duration > 0) displayPos = Math.min(displayPos, duration);
     paintBars();
   }
   lastTick = timestamp;
-  requestAnimationFrame(frame);
+  updateAnimation();
+}
+
+function updateAnimation(): void {
+  if (state?.isPlaying && !document.hidden) {
+    if (!animation) animation = requestAnimationFrame(frame);
+  } else if (animation) {
+    cancelAnimationFrame(animation);
+    animation = 0;
+  }
 }
 
 function togglePlayOptimistic(): void {
@@ -234,6 +248,8 @@ function togglePlayOptimistic(): void {
     state.isPlaying = !state.isPlaying;
     paintPlay(!!state.isPlaying);
     pendingPlayUntil = performance.now() + 1400;
+    lastTick = performance.now();
+    updateAnimation();
   }
   send('play-pause', undefined, true);
 }
@@ -352,4 +368,4 @@ paintPlay(false);
 paintLike(false);
 paintMute(1);
 paintText();
-requestAnimationFrame(frame);
+document.addEventListener('visibilitychange', () => { lastTick = performance.now(); updateAnimation(); });
