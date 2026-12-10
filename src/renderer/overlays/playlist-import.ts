@@ -1,4 +1,5 @@
 import { t, getScriptTranslations } from '../../shared/i18n';
+import { IMPORT_SERVICES } from '../../shared/import-services';
 
 export function getImportOverlayHTML(): string {
   return `
@@ -7,6 +8,26 @@ export function getImportOverlayHTML(): string {
     </div>
     <div class="sc-overlay-body">
       <div class="sc-overlay-group">
+        <span class="sc-overlay-label">${t('import.accounts_title')}</span>
+        <div class="sc-imp-accounts">
+          ${IMPORT_SERVICES.map(service => `
+          <div class="sc-imp-service" data-service="${service.id}" style="--brand:${service.color};--ink:${service.ink}">
+            <button type="button" class="sc-imp-service-main" data-action="main">
+              <span class="sc-imp-service-logo"><svg viewBox="0 0 24 24" aria-hidden="true">${service.logo}</svg></span>
+              <span class="sc-imp-service-text"><span class="sc-imp-service-name">${service.name}</span><span class="sc-imp-service-state">${t('import.connect')}</span></span>
+            </button>
+            <div class="sc-imp-service-actions" hidden>
+              <button type="button" data-action="likes">${t('import.likes')}</button>
+              <button type="button" data-action="playlists">${t('import.playlists')}</button>
+              <button type="button" data-action="logout" aria-label="${t('import.logout')}" title="${t('import.logout')}">${t('import.logout')}</button>
+            </div>
+          </div>`).join('')}
+        </div>
+        <div class="sc-overlay-hint">${t('import.accounts_hint')}</div>
+      </div>
+
+      <div class="sc-overlay-group">
+        <span class="sc-overlay-label">${t('import.by_link')}</span>
         <div class="sc-overlay-hint">${t('import.sources')}</div>
         <textarea id="sc-imp-input" class="sc-overlay-input" rows="4" style="resize: vertical; min-height: 84px;" placeholder="${t('import.placeholder')}"></textarea>
         <div style="display: flex; gap: 8px; margin-top: 10px;">
@@ -68,6 +89,7 @@ export function getImportOverlayScript(): string {
     'import.preview', 'import.creating', 'import.created', 'import.need_auth', 'import.saved_bookmarks', 'import.copied',
     'import.nothing_selected', 'import.needs_window', 'import.window_opened', 'import.collecting', 'import.error',
     'import.status_matched', 'import.status_uncertain', 'import.status_missing', 'import.open_track',
+    'import.connect', 'import.connected', 'import.signin_window', 'import.account_opened',
   ]));
   return `
     (function() {
@@ -140,6 +162,36 @@ export function getImportOverlayScript(): string {
         api.importFromWindow().then(showLoaded).catch(function(e) { setStatus(_t('import.error', { error: String(e && e.message || e) })); })
           .finally(function() { busy(false); });
       });
+
+      // Accounts
+      var accountCards = panel.querySelectorAll('.sc-imp-service');
+      function refreshAccounts() {
+        api.importAccounts().then(function(list) {
+          (list || []).forEach(function(account) {
+            var card = panel.querySelector('.sc-imp-service[data-service="' + account.id + '"]');
+            if (!card) return;
+            card.classList.toggle('connected', account.connected === true);
+            card.querySelector('.sc-imp-service-state').textContent = account.connected === true ? _t('import.connected')
+              : account.connected === false ? _t('import.connect') : _t('import.signin_window');
+            card.querySelector('.sc-imp-service-actions').hidden = account.connected === false;
+          });
+        }).catch(function() {});
+      }
+      accountCards.forEach(function(card) {
+        card.addEventListener('click', function(event) {
+          var button = event.target.closest('button[data-action]');
+          if (!button) return;
+          var id = card.dataset.service, action = button.dataset.action;
+          if (action === 'logout') { api.importAccountLogout(id).then(refreshAccounts); return; }
+          var target = action === 'main' ? (card.classList.contains('connected') ? 'likes' : 'login') : action;
+          api.importAccountOpen(id, target).then(function() {
+            windowBox.hidden = false;
+            setStatus(target === 'login' ? _t('import.window_opened') : _t('import.account_opened'));
+          });
+        });
+      });
+      api.onImportAccountsChanged(refreshAccounts);
+      refreshAccounts();
 
       var offProgress = api.onImportProgress(function(p) { progress.max = p.total || 1; progress.value = p.done; setStatus(_t('import.matching', { done: String(p.done), total: String(p.total) })); });
       void offProgress;
