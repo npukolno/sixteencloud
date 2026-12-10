@@ -5,7 +5,7 @@ import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { clickScript } from '../../shared/sc-selectors';
 import { getCoverPalette } from '../cover-palette';
 import { checkForUpdatesManual } from '../updater';
-import { applyNetworkSettings } from '../network';
+import { applyNetworkSettings, withProxyRoute } from '../network';
 import { assertMainRenderer } from './guard';
 import { eFetch } from './net';
 import { getStore, setSecret } from './store';
@@ -100,16 +100,18 @@ export function setupAppIPC(mainWindow: BrowserWindow): void {
     // reroute the whole app through a proxy the user only meant to probe.
     const testSession = session.fromPartition(`geo-proxy-test-${Date.now()}`, { cache: false });
     try {
-      await testSession.setProxy({ proxyRules: proxyUrl });
-      const response = await testSession.fetch('https://api.ipify.org?format=json', {
-        headers: { 'User-Agent': CHROME_UA },
-        signal: AbortSignal.timeout(8000),
+      // Any HTTP answer means the proxy carried the request (ipify itself sometimes answers 5xx).
+      return await withProxyRoute(proxyUrl, async (config) => {
+        await testSession.setProxy(config);
+        const response = await testSession.fetch('https://api.ipify.org?format=json', {
+          headers: { 'User-Agent': CHROME_UA },
+          signal: AbortSignal.timeout(12_000),
+        });
+        return response.status > 0;
       });
-      return response.ok;
     } catch {
       return false;
     } finally {
-      try { await testSession.setProxy({ proxyRules: '' }); } catch { /* session is disposable */ }
       try { await testSession.clearStorageData(); } catch { /* session is disposable */ }
       try { await testSession.closeAllConnections(); } catch { /* already closed */ }
     }

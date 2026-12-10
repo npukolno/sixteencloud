@@ -176,3 +176,107 @@ test('network settings are normalised and validated', () => {
   ok('network.antiDpiScope', 'all'); bad('network.antiDpiScope', 'none');
   ok('network', { ...NETWORK_DEFAULTS }); bad('network', { ...NETWORK_DEFAULTS, extra: 1 }); bad('network', null);
 });
+
+test('the generated tunnel certificate is a valid self-signed cert for the aliased hosts', async () => {
+  const { X509Certificate } = await import('node:crypto');
+  const { createLocalIdentity } = await import('../dist/main/self-signed.js');
+  const id = createLocalIdentity(['soundcloud.com', 'i1.sndcdn.com']);
+  const cert = new X509Certificate(id.cert);
+  assert.equal(cert.subjectAltName, 'DNS:soundcloud.com, DNS:i1.sndcdn.com');
+  assert.ok(cert.verify(cert.publicKey));
+  assert.ok(cert.checkHost('soundcloud.com'));
+  assert.equal(id.fingerprint, 'sha256/' + Buffer.from(cert.fingerprint256.replace(/:/g, ''), 'hex').toString('base64'));
+});
+
+test('the alias tunnel names the alias in TLS and keeps the real Host header', async () => {
+  const { createLocalIdentity } = await import('../dist/main/self-signed.js');
+  const upstreamId = createLocalIdentity(['alias.test']);
+  const frontId = createLocalIdentity(['real.test']);
+  const upstream = tls.createServer({ key: upstreamId.key, cert: upstreamId.cert, ALPNProtocols: ['http/1.1'] }, socket => {
+    socket.once('data', data => {
+      const host = /\r\nHost: ([^\r]+)/.exec(data.toString())?.[1];
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX-Sni: ${socket.servername}\r\nX-Host: ${host}\r\n\r\n`);
+    });
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  const proxy = await startAntiDpiProxy({
+    resolve: async () => ['127.0.0.1'], method: () => 'alias', identity: frontId, allowLoopback: true,
+    alias: host => host === 'real.test' ? 'alias.test' : null,
+    connect: () => new Promise(resolve => { const s = net.connect(upstream.address().port, '127.0.0.1', () => resolve(s)); }),
+    upstreamTls: { ca: upstreamId.cert },
+  });
+  try {
+    const raw = net.connect(proxy.port, '127.0.0.1');
+    await once(raw, 'connect');
+    raw.write('CONNECT real.test:443 HTTP/1.1\r\nHost: real.test:443\r\n\r\n');
+    const [head] = await once(raw, 'data');
+    assert.match(head.toString(), /^HTTP\/1\.1 200 /);
+    const client = tls.connect({ socket: raw, servername: 'real.test', ca: frontId.cert });
+    await once(client, 'secureConnect');
+    client.write('GET / HTTP/1.1\r\nHost: real.test\r\n\r\n');
+    const [reply] = await once(client, 'data');
+    assert.match(reply.toString(), /X-Sni: alias\.test/);
+    assert.match(reply.toString(), /X-Host: real\.test/);
+    assert.equal(proxy.stats().aliased, 1);
+    client.destroy();
+  } finally {
+    await proxy.close();
+    upstream.close();
+  }
+});
+
+test('the upstream dialer authenticates to SOCKS5 and HTTP proxies', async () => {
+  const { dialThroughProxy, proxyNeedsBridge } = await import('../dist/main/upstream.js');
+  assert.equal(proxyNeedsBridge('socks5://u:p@h:1'), true);
+  assert.equal(proxyNeedsBridge('socks5://h:1'), false);
+  assert.equal(proxyNeedsBridge('https://u:p@h:1'), false);
+  const open = new Set();
+  const keep = s => { open.add(s); s.on('close', () => open.delete(s)); };
+  const echo = net.createServer(s => { keep(s); s.pipe(s); }).listen(0, '127.0.0.1');
+  await once(echo, 'listening');
+  const seen = [];
+  const socks = net.createServer(c => {
+    keep(c);
+    c.once('data', greet => {
+      assert.deepEqual([...greet], [5, 2, 0, 2]);
+      c.write(Buffer.from([5, 2]));
+      c.once('data', auth => {
+        const u = auth.subarray(2, 2 + auth[1]).toString();
+        const p = auth.subarray(3 + auth[1], 3 + auth[1] + auth[2 + auth[1]]).toString();
+        seen.push(`${u}:${p}`);
+        if (u !== 'user' || p !== 'p@ss') { c.end(Buffer.from([1, 1])); return; }
+        c.write(Buffer.from([1, 0]));
+        c.once('data', req => {
+          seen.push(req.subarray(5, 5 + req[4]).toString());
+          const up = net.connect(echo.address().port, '127.0.0.1', () => {
+            c.write(Buffer.from([5, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+            c.pipe(up); up.pipe(c);
+          });
+        });
+      });
+    });
+  }).listen(0, '127.0.0.1');
+  await once(socks, 'listening');
+  const http = net.createServer(c => keep(c) || c.once('data', head => {
+    const text = head.toString();
+    seen.push(/^CONNECT ([^ ]+)/.exec(text)[1], /Proxy-Authorization: Basic (\S+)/.exec(text)?.[1]);
+    const up = net.connect(echo.address().port, '127.0.0.1', () => { c.write('HTTP/1.1 200 OK\r\n\r\n'); c.pipe(up); up.pipe(c); });
+  })).listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  try {
+    for (const url of [`socks5://user:p%40ss@127.0.0.1:${socks.address().port}`, `http://a:b@127.0.0.1:${http.address().port}`]) {
+      const s = await dialThroughProxy(url, 'soundcloud.com', 443);
+      s.write('ping');
+      s.resume();
+      const [data] = await once(s, 'data');
+      assert.equal(data.toString(), 'ping');
+      s.destroy();
+    }
+    assert.deepEqual(seen, ['user:p@ss', 'soundcloud.com', 'soundcloud.com:443', Buffer.from('a:b').toString('base64')]);
+    await assert.rejects(dialThroughProxy(`socks5://user:wrong@127.0.0.1:${socks.address().port}`, 'x.com', 443), /username or password/);
+  } finally {
+    for (const s of open) s.destroy();
+    echo.close(); socks.close(); http.close();
+  }
+});
