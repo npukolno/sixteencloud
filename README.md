@@ -58,14 +58,15 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 
 - **Ad-free playback** — request filtering plus cosmetic cleanup of promoted content.
 - **Synced lyrics** — LRC from LRCLIB, NetEase and QQ; plain lyrics from Genius, Musixmatch, lyrics.ovh, AZLyrics, ChartLyrics and lyrist. Smarter track matching, a sync-offset slider, an "other versions" picker and a blurred full-screen mode with ±0.5 s sync nudges, a version switcher and the cover next to the title.
-- **Lyrics sync** — make your own time-synced lyrics for a track that has none. Find or paste the text, and speech models running on your computer place every line and word against the audio, with a verdict on how well the track was recognised. The Russian and English models download on demand from the Sync tab and can be removed at any time; the job runs in the background. Results are saved to a library and offered first among the lyrics versions, in the panel and in full screen.
+- **Lyrics sync** — make your own time-synced lyrics from the Sync tab. Local speech models align the lines and words to the audio. Preview a line, adjust its start time, save the result to the lyric library, or export an LRC file. Russian and English models download on demand. The results include elapsed times by stage and sampled memory use.
 - **Player tools** — skip promoted tracks and 30-second previews, resume where you left off after a restart, playback speed, sleep timer, seek steps of 5–30 s, an A–B loop (`Alt+J` / `Alt+L` / `Alt+K`, rebindable), track-change notifications and ListenBrainz scrobbling.
 - **Player bar shortcuts** — Lyrics, Download and Save offline buttons right next to the cover in SoundCloud's own player bar.
 - **Accent from cover art** — the whole interface can take its colour from the playing track.
 - **Search shortcuts** — `/` or Ctrl+K focuses search; recent queries open as a dropdown.
 - **10-band equalizer** — presets and custom curves, plus a preamp and a limiter / loudness leveller. It runs on a master bus that every track flows through, so it stays applied across track changes.
 - **Audio visualizer** — side bars, centre bars, progress wave, kick-reactive cover glow, oscilloscope, window edge glow, retro LED meter and a spectrogram behind the player. All driven by the real analyser node and coloured from the cover art.
-- **Downloads** — single tracks, playlists (three tracks at a time, packed into a zip), all your likes and the current play queue. Streamed straight to disk, HLS-aware, tagged with cover art, with a queue, progress and history.
+- **Downloads** — single tracks, playlists (three tracks at a time, packed into a zip), all your likes and the current play queue. The download queue survives restarts and supports cancellation and retry. Downloads are streamed to disk and duplicate filenames get a numbered suffix.
+- **Offline library** — open saved tracks from the offline panel or the tray and play them without a network connection. HLS saves are converted to local audio. The offline player supports seeking and advances through the library.
 - **Mini player** — always-on-top window that follows your theme and accent, with like and lyrics buttons.
 - **Feed without reposts** — show, fold or hide reposts in the home feed.
 - **Discord Rich Presence** — current track, artist and artwork.
@@ -89,21 +90,21 @@ Grab the latest asset from [Releases](https://github.com/npukolno/sixteencloud/r
 
 ### Windows
 
-Download **`SixteenCloud.Setup.3.1.0.exe`** and run it. The installer is per-user and does not require administrator rights. If SmartScreen warns about an unsigned publisher, choose **More info → Run anyway**.
+Download **`SixteenCloud.Setup.VERSION.exe`** and run it. The installer is per-user and does not require administrator rights. If SmartScreen warns about an unsigned publisher, choose **More info → Run anyway**.
 
 ### Linux
 
 | Format | Install |
 | --- | --- |
-| **AppImage** | `chmod +x SixteenCloud.Setup.3.1.0.AppImage && ./SixteenCloud.Setup.3.1.0.AppImage` |
-| **Debian / Ubuntu** | `sudo dpkg -i SixteenCloud.Setup.3.1.0.deb` then `sudo apt -f install` if needed |
-| **Arch / pacman** | `sudo pacman -U SixteenCloud.Setup.3.1.0.pacman` |
+| **AppImage** | `chmod +x SixteenCloud*.AppImage && ./SixteenCloud*.AppImage` |
+| **Debian / Ubuntu** | `sudo dpkg -i SixteenCloud*.deb` then `sudo apt -f install` if needed |
+| **Arch / pacman** | `sudo pacman -U SixteenCloud*.pacman` |
 
 On Wayland, if the window does not appear, launch with `--ozone-platform=wayland` or run under XWayland.
 
 ### macOS
 
-Download **`SixteenCloud.Setup.3.1.0.zip`**, unzip and drag `SixteenCloud.app` to Applications. The build is unsigned and x86_64 only; clear the quarantine flag once:
+Download **`SixteenCloud.Setup.VERSION.zip`**, unzip and drag `SixteenCloud.app` to Applications. The build is unsigned and x86_64 only; clear the quarantine flag once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/SixteenCloud.app
@@ -119,11 +120,11 @@ xattr -dr com.apple.quarantine /Applications/SixteenCloud.app
 | Linux pacman | Not auto-installed by the app — update the package manually. |
 | macOS zip | Manual replacement (unsigned builds cannot self-install). |
 
-Updates are read from GitHub Releases of this repository. Older 2.x builds migrate to 3.1.0 through the same release feed.
+Updates are read from GitHub Releases of this repository.
 
 ## Build from source
 
-Requirements: Node.js 20+ and npm. Linux packaging additionally needs standard Electron build tooling (`fakeroot`, `dpkg`, `rpm` optional); macOS `.dmg` creation must run on macOS.
+Requirements: Node.js 22.12+ and npm. Linux packaging additionally needs standard Electron build tooling (`fakeroot`, `dpkg`, `rpm` optional); macOS `.dmg` creation must run on macOS.
 
 ```bash
 git clone https://github.com/npukolno/sixteencloud.git
@@ -143,7 +144,17 @@ npm run package          # Windows NSIS → release/ (run on Windows or Wine-cap
 npm run package:mac      # macOS zip → release/ (unsigned; run on macOS for signing/notarization)
 ```
 
-Code-signing material is supplied through electron-builder environment variables or CI secrets. `certs/`, private keys and `release/` are never committed.
+The Windows installer workflow installs the build on a clean runner and checks FFmpeg, profile migration, offline playback and session reset. A manual run can install the published 3.0.4 release first and test an in-place upgrade. Set the GitHub secrets `WINDOWS_CSC_LINK` and `WINDOWS_CSC_KEY_PASSWORD` to sign manual builds. The workflow uploads the installer and update metadata as artifacts.
+
+### Measuring Lyrics Sync
+
+The reference fixtures live in `test/fixtures/lyricsync`. For the English fixture, download Bautsch’s 43-second CC0 recording and sync the first four lines using the 0–21 second segment. The reference timestamps come from the English captions for that recording. [Recording](https://commons.wikimedia.org/wiki/File:AuldLangSyne.ogg) · [Caption reference](https://commons.wikimedia.org/wiki/TimedText:AuldLangSyne.ogg.en.srt)
+
+```bash
+node scripts/evaluate-lyricsync.mjs test/fixtures/lyricsync/auld-lang-syne.lrc exported.lrc
+```
+
+The report shows line coverage, the share of reference lines within 500 ms, and median and 90th-percentile onset error. Caption timing and the short sample limit what these numbers say about other songs.
 
 ## Project layout
 
