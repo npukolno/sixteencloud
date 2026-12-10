@@ -66,9 +66,11 @@ function setupPlayerProtocol(): void {
         id: offlineMediaId(track.trackId), title: track.title, artist: track.artist, pinned: !!track.pinned,
       })).reverse().sort((a, b) => Number(b.pinned) - Number(a.pinned));
       return Response.json({ tracks, language: getLanguage(), light: getStore()?.get('themes.active') === 'light', antiDpi: isAntiDpiEnabled(),
+        accent: getStore()?.get('settings.accentColor') || undefined,
         strings: getScriptTranslations([...STRINGS]) }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (url.pathname.startsWith('/audio/')) return serveMedia(request, url.pathname.slice('/audio/'.length));
+    if (url.pathname === '/icon.png') return net.fetch(pathToFileURL(path.join(__dirname, '../../assets/icons/icon.png')).href);
     if (url.pathname === '/index.html' || url.pathname === '/offline-player.js') {
       const file = path.join(__dirname, '../renderer/offline-player', url.pathname.slice(1));
       return net.fetch(pathToFileURL(file).href);
@@ -91,9 +93,15 @@ function openOfflinePlayer(trackId?: string, disconnected = false): void {
     player.focus();
     return;
   }
+  const light = getStore()?.get('themes.active') === 'light';
   const win = new BrowserWindow({
-    width: 535, height: 610, minWidth: 365, minHeight: 435, title: t('offline.title'),
-    backgroundColor: '#161616', autoHideMenuBar: true,
+    width: 540, height: 640, minWidth: 380, minHeight: 460, title: t('offline.title'),
+    icon: path.join(__dirname, '../../assets/icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
+    backgroundColor: light ? '#f6f6f7' : '#101114', autoHideMenuBar: true,
+    // Our own dark title bar; the system keeps only its window buttons, drawn in our colours.
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } }
+      : { titleBarOverlay: { color: light ? '#f6f6f7' : '#101114', symbolColor: light ? '#17181b' : '#a0a5af', height: 40 } }),
     webPreferences: { partition: PARTITION, preload: path.join(__dirname, '../preload/offline-preload.js'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
