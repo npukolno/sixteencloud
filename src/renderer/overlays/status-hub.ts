@@ -112,12 +112,12 @@ export function getStatusHubScript(): string {
 
       var queueState = { finished: 0, total: 0, ids: {} };
       if (api && typeof api.onDownloadQueueState === 'function') {
-        api.onDownloadQueueState(function(state) {
+        var onQueueState = function(state) {
           var items = (state && Array.isArray(state.items)) ? state.items : [];
           var finished = 0, active = 0, ids = {};
           items.forEach(function(it) {
             if (it.status === 'done' || it.status === 'error') finished++;
-            else active++;
+            else if (it.status === 'pending' || it.status === 'downloading') active++;
             if (it.trackId) ids[it.trackId] = true;
           });
           var wasBusy = queueBusy;
@@ -127,9 +127,11 @@ export function getStatusHubScript(): string {
             var n = finished - sessionBase;
             if (n > 1 && window.__scToast) window.__scToast(_t('status.dl_queue_done', { count: String(n) }), { kind: 'success' });
           }
-          queueState = { finished: finished, total: items.length, ids: ids };
+          queueState = { finished: finished, total: finished + active, ids: ids };
           recompute();
-        });
+        };
+        api.onDownloadQueueState(onQueueState);
+        api.downloadQueueGet().then(onQueueState).catch(function() {});
       }
       if (api && typeof api.onDownloadProgress === 'function') {
         api.onDownloadProgress(function(p) {

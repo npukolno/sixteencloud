@@ -38,7 +38,7 @@ export function validateStoreKey(key: unknown): asserts key is string {
 
 export function validateStoreValue(key: string, value: unknown): void {
   if (key === 'language' && value !== 'en' && value !== 'ru') throw new Error('Invalid language');
-  if (key === 'downloader.quality' && value !== '128' && value !== '256' && value !== 'original') throw new Error('Invalid quality');
+  if (key === 'downloader.quality' && value !== '128' && value !== '256' && value !== '320' && value !== 'original') throw new Error('Invalid quality');
   if (key === 'geoBypass.proxyUrl' && value !== '' && (typeof value !== 'string' || value.length > 2048 || !/^(https?|socks5):\/\//i.test(value))) {
     throw new Error('Invalid proxy URL');
   }
@@ -116,7 +116,7 @@ export function validateDownloadRequest(input: unknown): DownloadRequest {
   const trackUrl = text(request.trackUrl, 'track URL', 2048);
   if (!isTrustedSoundCloudUrl(trackUrl)) throw new Error('Track URL must be an HTTPS SoundCloud URL');
   const quality = request.quality;
-  if (quality !== '128' && quality !== '256' && quality !== 'original') throw new Error('Invalid quality');
+  if (quality !== '128' && quality !== '256' && quality !== '320' && quality !== 'original') throw new Error('Invalid quality');
   const artworkUrl = typeof request.artworkUrl === 'string' ? request.artworkUrl : '';
   if (artworkUrl && !isAllowedMediaUrl(artworkUrl)) throw new Error('Invalid artwork URL');
   return {

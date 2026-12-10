@@ -94,7 +94,7 @@ export function getHotButtonsScript(): string {
               title: track.title || track.trackId,
               artist: track.artist || 'Unknown',
               artworkUrl: track.artworkUrl,
-              quality: q === '256' || q === 'original' ? q : '128'
+              quality: q === '256' || q === '320' || q === 'original' ? q : '128'
             });
           }).then(function() {
             toast(_t('hot.queued', { title: track.title || track.trackId }), 'success');

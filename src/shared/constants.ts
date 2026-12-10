@@ -174,7 +174,7 @@ export const STORE_DEFAULTS = {
   },
   downloader: {
     outputDir: '',
-    quality: '128' as '128' | '256' | 'original',
+    quality: '128' as '128' | '256' | '320' | 'original',
     history: [] as Array<{ title: string; artist: string; date: string; path: string }>,
   },
   settings: {
@@ -313,6 +313,9 @@ export const IPC_CHANNELS = {
   DOWNLOAD_QUEUE_PAUSE: 'download:queue-pause',
   DOWNLOAD_QUEUE_RESUME: 'download:queue-resume',
   DOWNLOAD_QUEUE_STATE: 'download:queue-state',
+  DOWNLOAD_QUEUE_GET: 'download:queue-get',
+  DOWNLOAD_QUEUE_CANCEL: 'download:queue-cancel',
+  DOWNLOAD_QUEUE_RETRY: 'download:queue-retry',
   DOWNLOAD_LIKED: 'download:liked',
   OFFLINE_CACHE_TRACK: 'offline:cache-track',
   OFFLINE_CACHE_REMOVE: 'offline:remove',

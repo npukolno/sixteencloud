@@ -3,15 +3,17 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { execFile } from 'child_process';
-import archiver from 'archiver';
-import { IPC_CHANNELS, SOUNDCLOUD_API_V2 } from '../../shared/constants';
+import type { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
+import { ZipFile } from 'yazl';
+import { CHROME_UA, IPC_CHANNELS, SOUNDCLOUD_API_V2 } from '../../shared/constants';
 import type { DownloadRequest } from '../../shared/types';
-import { isTrustedSoundCloudUrl } from '../../shared/security';
+import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../../shared/security';
 import { logInfo, logWarn } from '../logger';
 import { assertMainRenderer, safeSend } from './guard';
 import { eFetch, readFileHead, readResponseBuffer, streamResponseToFile } from './net';
 import {
-  resolveTrackStream, resolveTrackStreamById, scApiFetch, scResolve, storedOAuthToken, withClientId,
+  resolveTrackStream, resolveTrackStreamById, scApiFetch, scResolve, soundCloudStatusError, storedOAuthToken, withClientId,
   type ResolvedTrackStream, type ScTrackData,
 } from './soundcloud-api';
 import { getStore } from './store';
@@ -53,7 +55,7 @@ function defaultOutputDir(): string {
 
 function configuredQuality(): Quality {
   const q = getStore().get('downloader.quality');
-  return q === '256' || q === 'original' ? q : '128';
+  return q === '256' || q === '320' || q === 'original' ? q : '128';
 }
 
 function unlinkQuiet(file: string | null): void {
@@ -61,14 +63,67 @@ function unlinkQuiet(file: string | null): void {
   try { fs.unlinkSync(file); } catch { /* already gone */ }
 }
 
-function runFfmpeg(args: string[]): Promise<void> {
+export function runDownloadFfmpeg(args: string[], signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile(resolveFfmpegPath(), args, { maxBuffer: 8 * 1024 * 1024 }, (error, _stdout, stderr) => {
+    execFile(resolveFfmpegPath(), args, { maxBuffer: 8 * 1024 * 1024, signal, windowsHide: true }, (error, _stdout, stderr) => {
       if (!error) { resolve(); return; }
       const detail = String(stderr || '').trim().split('\n').slice(-3).join(' | ');
       reject(Object.assign(error, { message: detail ? `${error.message}: ${detail}` : error.message }));
     });
   });
+}
+
+export function downloadAudioInput(file: string, isHls: boolean, url: string): string[] {
+  if (!isHls) return ['-protocol_whitelist', 'file', '-i', file];
+  if (!isAllowedMediaUrl(url)) throw new Error('Invalid HLS stream URL');
+  return ['-protocol_whitelist', 'http,https,tcp,tls,crypto', '-rw_timeout', '20000000',
+    '-user_agent', CHROME_UA, '-f', 'hls', '-i', url];
+}
+
+/** Publish a finished file without replacing an existing file, even on a concurrent download. */
+export function publishDownload(staged: string, dir: string, base: string, extension = '.mp3'): string {
+  for (let number = 1; ; number++) {
+    const suffix = number === 1 ? '' : ` (${number})`;
+    const destination = path.join(dir, `${base}${suffix}${extension}`);
+    try {
+      try { fs.linkSync(staged, destination); }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code !== 'ENOTSUP' && code !== 'EPERM' && code !== 'EOPNOTSUPP') throw error;
+        fs.copyFileSync(staged, destination, fs.constants.COPYFILE_EXCL);
+      }
+      return destination;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+}
+
+export async function publishPlaylist(files: string[], dir: string, base: string): Promise<string> {
+  const staged = path.join(dir, `.${base}.${crypto.randomUUID()}.part`);
+  const zip = new ZipFile();
+  try {
+    for (const file of files) zip.addFile(file, path.basename(file), { compress: false });
+    const input = zip.outputStream as Readable;
+    const written = pipeline(input, fs.createWriteStream(staged, { flags: 'wx' }));
+    zip.on('error', error => input.destroy(error));
+    zip.end();
+    await written;
+    return publishDownload(staged, dir, base, '.zip');
+  } finally {
+    unlinkQuiet(staged);
+  }
+}
+
+export function sourceAudioExtension(head: Buffer): string | null {
+  const marker = head.toString('ascii', 0, 4);
+  if (marker === 'OggS') return '.ogg';
+  if (marker === 'fLaC') return '.flac';
+  if (marker === 'RIFF' && head.toString('ascii', 8, 12) === 'WAVE') return '.wav';
+  if (head.toString('ascii', 4, 8) === 'ftyp') return '.m4a';
+  if (head[0] === 0xff && (head[1] & 0xf6) === 0xf0) return '.aac';
+  if (marker.startsWith('ID3') || (head[0] === 0xff && (head[1] & 0xe0) === 0xe0)) return '.mp3';
+  return null;
 }
 
 export interface ConvertOptions {
@@ -79,41 +134,53 @@ export interface ConvertOptions {
   /** Skip /resolve when the caller already has the stream. */
   resolved?: ResolvedTrackStream;
   token?: string;
+  signal?: AbortSignal;
   onStage?: (percent: number, status: 'downloading' | 'converting' | 'tagging') => void;
 }
 
 /**
- * Fetch one track, convert it to a tagged MP3 with cover art and return the
- * output path. Audio is streamed to disk, never buffered whole in memory.
+ * Fetch one track and save the source audio or a tagged MP3 with cover art.
+ * Audio is streamed to disk.
  * HLS-only tracks need ffmpeg; progressive MP3 bytes are saved as they are
  * when ffmpeg is unavailable or fails.
  */
 export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<string> {
   const { request, outputDir } = opts;
+  const timeout = AbortSignal.timeout(10 * 60_000);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
   const onStage = opts.onStage || (() => {});
   const token = opts.token ?? storedOAuthToken();
   const baseName = opts.baseName || safeFileName(`${request.artist} - ${request.title}`);
-  const outputFile = path.join(outputDir, baseName + '.mp3');
   const nonce = crypto.randomBytes(4).toString('hex');
   const tempFile = path.join(outputDir, `${baseName}.${nonce}.tmp`);
+  const original = request.quality === 'original';
+  const extension = original ? '.mka' : '.mp3';
+  const converted = path.join(outputDir, `${baseName}.${nonce}.partial${extension}`);
   let coverFile: string | null = null;
 
   onStage(10, 'downloading');
-  const { audioUrl, trackData } = opts.resolved || await resolveTrackStream(request.trackUrl, token);
+  const { audioUrl, trackData } = opts.resolved || await resolveTrackStream(request.trackUrl, token, signal);
   onStage(30, 'downloading');
 
   try {
-    const audioResp = await eFetch(audioUrl);
-    if (!audioResp.ok) throw new Error(`Audio download failed: ${audioResp.status}`);
+    const audioResp = await eFetch(audioUrl, { signal });
+    if (!audioResp.ok) throw soundCloudStatusError(audioResp.status);
     await streamResponseToFile(audioResp, tempFile, MAX_AUDIO_BYTES);
     // SoundCloud serves HLS-only for many tracks: then the fetched bytes are
     // an m3u8 playlist whose segments ffmpeg must be allowed to fetch.
-    const isHls = isHlsPlaylistBuffer(readFileHead(tempFile, 16));
+    const head = readFileHead(tempFile, 16);
+    const isHls = isHlsPlaylistBuffer(head);
+    const inputExtension = isHls ? null : sourceAudioExtension(head);
+    if (original && inputExtension) {
+      signal.throwIfAborted();
+      return publishDownload(tempFile, outputDir, baseName, inputExtension);
+    }
     onStage(70, 'converting');
 
-    if (request.artworkUrl) {
+    if (!original && request.artworkUrl) {
       try {
-        const coverResp = await eFetch(coverArtUrl(request.artworkUrl));
+        const coverSignal = AbortSignal.timeout(5000);
+        const coverResp = await eFetch(coverArtUrl(request.artworkUrl), { signal: signal ? AbortSignal.any([coverSignal, signal]) : coverSignal });
         if (coverResp.ok) {
           const candidate = path.join(outputDir, `${baseName}.${nonce}.cover.jpg`);
           fs.writeFileSync(candidate, await readResponseBuffer(coverResp, MAX_COVER_BYTES));
@@ -122,14 +189,13 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
       } catch { /* no cover, keep going */ }
     }
 
-    const args: string[] = ['-hide_banner', '-nostats', '-loglevel', 'error'];
-    if (isHls) args.push('-protocol_whitelist', 'file,http,https,tcp,tls,crypto', '-f', 'hls');
-    args.push('-i', tempFile);
+    signal?.throwIfAborted();
+    const args = ['-hide_banner', '-nostats', '-nostdin', '-loglevel', 'error', ...downloadAudioInput(tempFile, isHls, audioResp.url || audioUrl)];
     if (coverFile) args.push('-i', coverFile, '-map', '0:a', '-map', '1:v', '-c:v', 'copy', '-disposition:v:0', 'attached_pic');
     const year = String(trackData.release_date || trackData.created_at || '').substring(0, 4);
+    if (original) args.push('-map', '0:a:0', '-c:a', 'copy');
+    else args.push('-c:a', 'libmp3lame', '-b:a', `${request.quality}k`, '-id3v2_version', '3');
     args.push(
-      '-c:a', 'libmp3lame', '-b:a', request.quality === 'original' ? '320k' : `${request.quality}k`,
-      '-id3v2_version', '3',
       '-metadata', `title=${escapeFfmpegMeta(request.title)}`,
       '-metadata', `artist=${escapeFfmpegMeta(request.artist)}`,
       '-metadata', `album=${escapeFfmpegMeta(request.album || request.artist)}`,
@@ -137,25 +203,25 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
     if (trackData.genre) args.push('-metadata', `genre=${escapeFfmpegMeta(trackData.genre)}`);
     if (year) args.push('-metadata', `date=${year}`);
     if (request.trackNumber) args.push('-metadata', `track=${request.trackNumber}`);
-    args.push('-y', outputFile);
+    args.push('-n', converted);
 
+    let staged = converted;
     try {
-      await runFfmpeg(args);
+      await runDownloadFfmpeg(args, signal);
     } catch (err: any) {
-      // An HLS playlist is text, not audio: saving it as .mp3 would hand the
-      // user a broken file. Progressive bytes are already a playable MP3.
-      if (isHls) throw new Error(`ffmpeg is required for this track: ${err?.message || err}`);
+      signal?.throwIfAborted();
+      if (inputExtension !== '.mp3' || original || request.quality === '320') {
+        throw new Error(`Could not convert this track: ${err?.message || err}`);
+      }
       logWarn(`[Downloader] ffmpeg failed (${err?.code || err?.message}), saving the original stream untagged`);
-      unlinkQuiet(outputFile);
-      fs.renameSync(tempFile, outputFile);
+      staged = tempFile;
     }
+    signal?.throwIfAborted();
     onStage(95, 'tagging');
-    return outputFile;
-  } catch (err) {
-    unlinkQuiet(outputFile);
-    throw err;
+    return publishDownload(staged, outputDir, baseName, extension);
   } finally {
     unlinkQuiet(tempFile);
+    unlinkQuiet(converted);
     unlinkQuiet(coverFile);
   }
 }
@@ -211,10 +277,11 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_COMPLETE, { trackId: request.trackId, filePath: outputFile });
   }
 
-  async function downloadSingle(request: DownloadRequest): Promise<void> {
+  async function downloadSingle(request: DownloadRequest, signal?: AbortSignal): Promise<void> {
     const outputFile = await downloadAndConvertTrack({
       request,
       outputDir: defaultOutputDir(),
+      signal,
       onStage: (percent, status) => safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_PROGRESS, { trackId: request.trackId, percent, status }),
     });
     finishDownload(request, outputFile);
@@ -237,7 +304,7 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     assertMainRenderer(event, mainWindow);
     if (typeof trackUrl !== 'string' || !isTrustedSoundCloudUrl(trackUrl)) throw new Error('Invalid track URL');
     const { resp, data } = await scResolve<ScTrackData>(trackUrl);
-    if (!resp.ok || !data) throw new Error(`Resolve failed: ${resp.status}`);
+    if (!resp.ok || !data) throw soundCloudStatusError(resp.status);
     return {
       id: typeof data.id === 'number' ? data.id : null,
       title: typeof data.title === 'string' ? data.title : '',
@@ -249,43 +316,119 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
   });
 
   // --- Queue -----------------------------------------------------------------
-  interface QueueItem { request: DownloadRequest; status: 'pending' | 'downloading' | 'paused' | 'done' | 'error'; error?: string }
+  interface QueueItem { request: DownloadRequest; status: 'pending' | 'downloading' | 'done' | 'error' | 'cancelled'; error?: string }
   const downloadQueue: QueueItem[] = [];
+  const queueFile = path.join(app.getPath('userData'), 'download-queue.json');
+  const queueLimit = 10_000;
   let queuePaused = false;
-  let queueProcessing = false;
+  let active: { item: QueueItem; controller: AbortController } | null = null;
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let closing = false;
 
-  function sendQueueState(): void {
-    safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_QUEUE_STATE, {
+  try {
+    const data = JSON.parse(fs.readFileSync(queueFile, 'utf8'));
+    queuePaused = data.paused === true;
+    const seen = new Set<string>();
+    for (const item of Array.isArray(data.items) ? data.items.slice(0, queueLimit) : []) {
+      try {
+        const request = validateDownloadRequest(item.request);
+        if (seen.has(request.trackId)) continue;
+        seen.add(request.trackId);
+        const status = item.status === 'error' || item.status === 'cancelled' ? item.status : 'pending';
+        downloadQueue.push({ request, status, error: typeof item.error === 'string' ? item.error.slice(0, 1000) : undefined });
+      } catch { /* skip an invalid saved entry */ }
+    }
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') logWarn('[Downloader] Queue restore failed:', String(err));
+  }
+
+  function flushQueue(): void {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = undefined;
+    const temp = queueFile + '.tmp';
+    try {
+      fs.writeFileSync(temp, JSON.stringify({ paused: queuePaused, items: downloadQueue.filter(q => q.status !== 'done') }), { mode: 0o600 });
+      fs.renameSync(temp, queueFile);
+    } catch (err) {
+      unlinkQuiet(temp);
+      logWarn('[Downloader] Queue save failed:', String(err));
+    }
+  }
+
+  const queueState = () => ({
       items: downloadQueue.map(q => ({ trackId: q.request.trackId, title: q.request.title, artist: q.request.artist, status: q.status, error: q.error })),
       paused: queuePaused,
-    });
+  });
+
+  function sendQueueState(): void {
+    if (!saveTimer && !closing) saveTimer = setTimeout(flushQueue, 150);
+    safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_QUEUE_STATE, queueState());
   }
 
   function enqueue(request: DownloadRequest): boolean {
-    if (downloadQueue.some(q => q.request.trackId === request.trackId && q.status === 'pending')) return false;
-    downloadQueue.push({ request, status: 'pending' });
+    const existing = downloadQueue.find(q => q.request.trackId === request.trackId);
+    if (existing) {
+      if (existing.status === 'pending' || existing === active?.item) return false;
+      Object.assign(existing, { request, status: 'pending', error: undefined });
+    } else {
+      if (downloadQueue.length >= queueLimit) {
+        const done = downloadQueue.findIndex(q => q.status === 'done');
+        if (done === -1) return false;
+        downloadQueue.splice(done, 1);
+      }
+      downloadQueue.push({ request, status: 'pending' });
+    }
     return true;
   }
 
   async function processQueue(): Promise<void> {
-    if (queueProcessing || queuePaused) return;
+    if (active || queuePaused || closing) return;
     const next = downloadQueue.find(q => q.status === 'pending');
     if (!next) return;
-    queueProcessing = true;
+    const controller = new AbortController();
+    active = { item: next, controller };
     next.status = 'downloading';
     sendQueueState();
     try {
-      await downloadSingle(next.request);
+      await downloadSingle(next.request, controller.signal);
       next.status = 'done';
     } catch (err) {
-      logWarn(`[Downloader] Queue item failed: ${err}`);
-      next.status = 'error';
-      next.error = String((err as Error)?.message || err);
+      if (controller.signal.aborted) {
+        next.status = closing ? 'pending' : 'cancelled';
+      } else {
+        logWarn(`[Downloader] Queue item failed: ${err}`);
+        next.status = 'error';
+        next.error = String((err as Error)?.message || err).slice(0, 1000);
+      }
+    } finally {
+      active = null;
+      sendQueueState();
+      void processQueue();
     }
-    queueProcessing = false;
-    sendQueueState();
-    if (!queuePaused) void processQueue();
   }
+
+  app.once('will-quit', () => {
+    closing = true;
+    active?.controller.abort();
+    flushQueue();
+  });
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_QUEUE_GET, (event) => {
+    assertMainRenderer(event, mainWindow);
+    return queueState();
+  });
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_QUEUE_CANCEL, (event, trackId: unknown) => {
+    assertMainRenderer(event, mainWindow);
+    if (active && active.item.request.trackId === trackId) active.controller.abort();
+  });
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_QUEUE_RETRY, (event, trackId: unknown) => {
+    assertMainRenderer(event, mainWindow);
+    const item = downloadQueue.find(q => q.request.trackId === trackId);
+    if (!item || (item.status !== 'error' && item.status !== 'cancelled')) return;
+    item.status = 'pending';
+    item.error = undefined;
+    sendQueueState();
+    void processQueue();
+  });
 
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_QUEUE_ADD, async (event, rawRequest: unknown) => {
     assertMainRenderer(event, mainWindow);
@@ -298,7 +441,7 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     assertMainRenderer(event, mainWindow);
     if (typeof trackId !== 'string' || trackId.length > 256) return;
     const idx = downloadQueue.findIndex(q => q.request.trackId === trackId);
-    if (idx !== -1) {
+    if (idx !== -1 && downloadQueue[idx] !== active?.item) {
       downloadQueue.splice(idx, 1);
       sendQueueState();
     }
@@ -316,6 +459,7 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     sendQueueState();
     void processQueue();
   });
+  void processQueue();
 
   // Every liked track goes into the queue; SoundCloud pages likes via next_href.
   ipcMain.handle(IPC_CHANNELS.DOWNLOAD_LIKED, async (event) => {
@@ -328,7 +472,7 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     for (let page = 0; pageUrl && page < LIKES_PAGE_LIMIT; page++) {
       const resp = await scApiFetch(pageUrl, token);
       if (!resp.ok) {
-        if (page === 0) throw new Error(`Failed to fetch likes: ${resp.status}`);
+        if (page === 0) throw soundCloudStatusError(resp.status);
         logWarn(`[Downloader] Likes page ${page + 1} failed (${resp.status}), stopping`);
         break;
       }
@@ -384,8 +528,12 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
   }
 
   /** Private playlists 404 through /resolve; the open page still has them in its hydration data. */
-  async function playlistFromPage(token: string): Promise<PlaylistData | null> {
+  async function playlistFromPage(playlistUrl: string, token: string): Promise<PlaylistData | null> {
     if (mainWindow.isDestroyed()) return null;
+    const current = mainWindow.webContents.getURL();
+    if (!isTrustedSoundCloudUrl(current)) return null;
+    const pagePath = (url: string) => new URL(url).pathname.replace(/\/+$/, '');
+    if (pagePath(current) !== pagePath(playlistUrl)) return null;
     const pageData = await mainWindow.webContents.executeJavaScript(`
       (function() {
         try {
@@ -402,7 +550,7 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     if (typeof pageData !== 'string') return null;
     let playlist = JSON.parse(pageData) as PlaylistData;
     logInfo(`[Playlist] From page hydration: ${(playlist.tracks || []).length} tracks, secret token: ${playlist.secret_token ? 'yes' : 'no'}`);
-    if (playlist.secret_token && playlist.id) {
+    if (typeof playlist.secret_token === 'string' && Number.isSafeInteger(playlist.id)) {
       const resp = await scApiFetch(
         (cid) => `${SOUNDCLOUD_API_V2}/playlists/${playlist.id}?secret_token=${encodeURIComponent(playlist.secret_token!)}&client_id=${cid}`,
         token,
@@ -428,13 +576,20 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
     }
   }
 
-  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_PLAYLIST, async (event, playlistUrl: string, pageToken?: string) => {
+  const failedPlaylists = new Map<string, Set<number>>();
+  const activePlaylists = new Set<string>();
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_PLAYLIST, async (event, playlistUrl: string, pageToken?: string, retry = false) => {
     assertMainRenderer(event, mainWindow);
     if (typeof playlistUrl !== 'string' || playlistUrl.length > 2048 || !isTrustedSoundCloudUrl(playlistUrl)) {
       throw new Error('Playlist URL must be an HTTPS SoundCloud URL');
     }
     if (pageToken !== undefined && (typeof pageToken !== 'string' || pageToken.length > 4096)) throw new Error('Invalid page token');
-    logInfo(`[Playlist] Starting playlist download: ${playlistUrl}`);
+    if (typeof retry !== 'boolean') throw new Error('Invalid playlist action');
+    const failedIds = retry ? failedPlaylists.get(playlistUrl) : undefined;
+    if (retry && !failedIds) throw new Error('No failed tracks to retry');
+    if (activePlaylists.has(playlistUrl)) return;
+    activePlaylists.add(playlistUrl);
+    logInfo('[Playlist] Starting playlist download');
 
     let tempDir: string | null = null;
     try {
@@ -444,37 +599,40 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
       const { resp, data } = await scResolve<PlaylistData>(playlistUrl, token);
       let playlist = data;
       if (!resp.ok) {
+        if (![401, 403, 404, 410].includes(resp.status)) throw soundCloudStatusError(resp.status);
         logInfo(`[Playlist] Resolve failed (${resp.status}), trying page hydration...`);
-        playlist = await playlistFromPage(token).catch((e: any) => { logInfo(`[Playlist] Page extraction failed: ${e?.message}`); return null; });
-        if (!playlist) throw new Error(`Resolve failed: ${resp.status} — playlist may be private. Try logging in via OAuth Token.`);
+        playlist = await playlistFromPage(playlistUrl, token).catch((e: any) => { logInfo(`[Playlist] Page extraction failed: ${e?.message}`); return null; });
+        if (!playlist) throw soundCloudStatusError(resp.status);
       }
       if (!playlist) throw new Error('Resolve returned no playlist');
 
-      const tracks = (playlist.tracks || []).filter((t): t is PlaylistTrack => !!t && typeof t.id === 'number');
+      const entries = Array.isArray(playlist.tracks) ? playlist.tracks : [];
+      const slots = entries.flatMap((track, index) => track && Number.isSafeInteger(track.id) && track.id > 0 &&
+        (!failedIds || failedIds.has(track.id)) ? [{ track, number: index + 1 }] : []);
+      const tracks = slots.map(({ track }) => track);
       logInfo(`[Playlist] Resolved ${tracks.length} tracks (track_count: ${playlist.track_count ?? '?'})`);
       await hydrateMiniTracks(tracks, token);
 
       const outputDir = defaultOutputDir();
       const playlistName = safeFileName(playlist.title || 'playlist', 100);
-      tempDir = path.join(outputDir, `.${playlistName}_temp_${Date.now()}`);
-      fs.mkdirSync(tempDir, { recursive: true });
+      tempDir = fs.mkdtempSync(path.join(outputDir, '.sixteencloud-playlist-'));
 
       const quality = configuredQuality();
       const album = playlist.title || 'SoundCloud';
       const requests: DownloadRequest[] = tracks.map((track, i) => ({
         trackUrl: track.permalink_url || `https://soundcloud.com/track/${track.id}`,
         trackId: String(track.id),
-        title: track.title || `Track ${i + 1}`,
+        title: track.title || `Track ${slots[i].number}`,
         artist: track.user?.username || 'Unknown',
         artworkUrl: track.artwork_url || '',
         quality,
         album,
-        trackNumber: i + 1,
+        trackNumber: slots[i].number,
       }));
       const names = uniqueNames(requests.map(r => safeFileName(`${r.artist} - ${r.title}`)));
       const results: Array<string | null> = new Array(tracks.length).fill(null);
       let completed = 0;
-      const failures: string[] = [];
+      const failures: Array<{ id: number; title: string; detail: string }> = [];
 
       const progress = (i: number, percent: number, status: string, extra: Record<string, unknown> = {}) => {
         safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_PROGRESS, {
@@ -500,41 +658,36 @@ export function setupDownloaderIPC(mainWindow: BrowserWindow): void {
         } catch (err) {
           completed++;
           logInfo(`[Playlist] Track ${i + 1}/${tracks.length} error: ${err}`);
-          failures.push(`${requests[i].title}: ${String((err as Error)?.message || err)}`);
+          failures.push({ id: track.id, title: requests[i].title, detail: String((err as Error)?.message || err).slice(0, 500) });
           progress(i, 0, 'error', { error: String((err as Error)?.message || err) });
         }
       });
 
       const files = results.filter((f): f is string => !!f && fs.existsSync(f));
-      if (files.length === 0) {
-        throw new Error(`All ${tracks.length} tracks failed. First error: ${failures[0] || 'unknown'}`);
-      }
+      if (failures.length) {
+        if (!failedPlaylists.has(playlistUrl) && failedPlaylists.size >= 100) failedPlaylists.delete(failedPlaylists.keys().next().value!);
+        failedPlaylists.set(playlistUrl, new Set(failures.map(failure => failure.id)));
+      } else failedPlaylists.delete(playlistUrl);
+      let zipPath: string | undefined;
       if (files.length > 0) {
-        const zipPath = path.join(outputDir, playlistName + '.zip');
-        logInfo(`[Playlist] Creating zip: ${zipPath} (${files.length} files)`);
         safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_PROGRESS, {
           trackId: 'playlist-zip', percent: 99, status: 'zipping',
           playlistIndex: tracks.length - 1, playlistTotal: tracks.length, playlistCompleted: completed,
           trackName: playlistName + '.zip',
         });
-        await new Promise<void>((resolve, reject) => {
-          const output = fs.createWriteStream(zipPath);
-          const archive = archiver('zip', { zlib: { level: 1 } }); // MP3 does not compress; go fast
-          output.on('close', () => resolve());
-          output.on('error', reject);
-          archive.on('error', reject);
-          archive.pipe(output);
-          for (const file of files) archive.file(file, { name: path.basename(file) });
-          void archive.finalize();
-        });
+        zipPath = await publishPlaylist(files, outputDir, retry ? playlistName + ' - retry' : playlistName);
       }
 
       logInfo(`[Playlist] All done! ${files.length}/${tracks.length} tracks`);
-      safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_COMPLETE, { playlistDone: true, total: files.length, failed: failures.length, firstError: failures[0] || '' });
+      safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_COMPLETE, {
+        playlistDone: true, playlistUrl, zipPath, total: files.length, failed: failures.length,
+        firstError: failures[0]?.detail || '', failures: failures.slice(0, 200),
+      });
     } catch (err) {
       logInfo(`[Playlist] Fatal error: ${err}`);
-      safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_COMPLETE, { error: String(err) });
+      safeSend(mainWindow, IPC_CHANNELS.DOWNLOAD_COMPLETE, { playlistDone: true, playlistUrl, error: String(err) });
     } finally {
+      activePlaylists.delete(playlistUrl);
       if (tempDir) {
         try { fs.rmSync(tempDir, { recursive: true, force: true }); } catch (e: any) { logWarn(`[Playlist] Temp cleanup failed: ${e?.message}`); }
       }

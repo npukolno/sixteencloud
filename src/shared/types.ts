@@ -38,7 +38,7 @@ export interface DownloadRequest {
   title: string;
   artist: string;
   artworkUrl: string;
-  quality: '128' | '256' | 'original';
+  quality: '128' | '256' | '320' | 'original';
   album?: string;
   trackNumber?: number;
 }
@@ -117,7 +117,7 @@ export interface StoreSchema {
   };
   downloader: {
     outputDir: string;
-    quality: '128' | '256' | 'original';
+    quality: DownloadRequest['quality'];
     history: Array<{ title: string; artist: string; date: string; path: string }>;
   };
   settings: {

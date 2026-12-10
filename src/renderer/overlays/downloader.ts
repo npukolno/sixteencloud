@@ -22,6 +22,7 @@ export function getDownloaderOverlayHTML(): string {
         <select class="sc-overlay-select" id="sc-dl-quality">
           <option value="128">${t('downloader.mp3_128')}</option>
           <option value="256">${t('downloader.mp3_256')}</option>
+          <option value="320">${t('downloader.mp3_320')}</option>
           <option value="original">${t('downloader.original')}</option>
         </select>
       </div>
@@ -37,6 +38,8 @@ export function getDownloaderOverlayHTML(): string {
       <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-playlist-btn" style="display: none; margin-top: 8px;">
         ${t('downloader.download_playlist')}
       </button>
+      <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-playlist-retry" hidden>${t('downloader.retry_playlist')}</button>
+      <details id="sc-dl-playlist-failures" hidden><summary></summary><ul></ul></details>
 
       <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-liked-btn" style="margin-top: 8px;">
         ${t('downloader.download_liked')}
@@ -107,6 +110,7 @@ export function getDownloaderOverlayScript(): string {
     'downloader.queue_empty', 'downloader.queue_paused', 'downloader.queue_pause',
     'downloader.queue_resume', 'downloader.add_to_queue', 'downloader.download_liked',
     'downloader.liked_requires_auth', 'downloader.fetching_likes',
+    'downloader.retry', 'downloader.cancel', 'downloader.cancelled', 'downloader.remove', 'downloader.playlist_failures',
   ]));
   return `
     (function() {
@@ -139,6 +143,10 @@ export function getDownloaderOverlayScript(): string {
 
       // Playlist progress elements
       var playlistBtn = panel.querySelector('#sc-dl-playlist-btn');
+      var retryPlaylist = panel.querySelector('#sc-dl-playlist-retry');
+      var failuresList = panel.querySelector('#sc-dl-playlist-failures');
+      var failedPlaylistUrl = '';
+      var busyPlaylist = false;
       var playlistProgressEl = panel.querySelector('#sc-dl-playlist-progress');
       var playlistTrackName = panel.querySelector('#sc-dl-playlist-track-name');
       var playlistStatus = panel.querySelector('#sc-dl-playlist-status');
@@ -342,10 +350,12 @@ export function getDownloaderOverlayScript(): string {
         });
       });
 
-      playlistBtn.addEventListener('click', function() {
-        var url = window.location.href;
-        if (currentPathname().split('/').indexOf('sets') === -1) return;
+      function downloadPlaylist(retry) {
+        var url = retry ? failedPlaylistUrl : window.location.href;
+        if (busyPlaylist || !url || (!retry && currentPathname().split('/').indexOf('sets') === -1)) return;
+        busyPlaylist = true;
         playlistBtn.disabled = true;
+        retryPlaylist.disabled = true;
         playlistBtn.textContent = _t('downloader.btn_downloading');
         playlistProgressEl.style.display = 'block';
         playlistStatus.textContent = _t('downloader.starting_playlist');
@@ -374,12 +384,17 @@ export function getDownloaderOverlayScript(): string {
           }
         } catch(e) {}
 
-        api.downloadPlaylist(url, pageToken).catch(function(err) {
+        api.downloadPlaylist(url, pageToken, retry).catch(function(err) {
           playlistStatus.textContent = _t('downloader.error', {error: err});
+        }).finally(function() {
+          busyPlaylist = false;
+          retryPlaylist.disabled = false;
           playlistBtn.disabled = false;
           playlistBtn.textContent = _t('downloader.download_playlist');
         });
-      });
+      }
+      playlistBtn.addEventListener('click', function() { downloadPlaylist(false); });
+      retryPlaylist.addEventListener('click', function() { downloadPlaylist(true); });
 
       api.onDownloadProgress(function(p) {
         if (p.playlistIndex !== undefined) {
@@ -425,11 +440,22 @@ export function getDownloaderOverlayScript(): string {
           playlistBar.style.width = '100%';
           playlistPercent.textContent = '100%';
           playlistTrackBar.style.width = '100%';
-          playlistStatus.textContent = _t('downloader.playlist_complete', {count: '' + result.total})
-            + (result.failed ? ' (' + result.failed + ' failed: ' + result.firstError + ')' : '');
+          playlistStatus.textContent = result.error ? _t('downloader.error', {error: result.error})
+            : _t('downloader.playlist_complete', {count: '' + result.total});
+          if (!result.error) {
+            failedPlaylistUrl = result.failed ? result.playlistUrl : '';
+            retryPlaylist.hidden = !failedPlaylistUrl;
+            failuresList.hidden = !failedPlaylistUrl;
+            failuresList.querySelector('summary').textContent = _t('downloader.playlist_failures', {count: String(result.failed || 0)});
+            failuresList.querySelector('ul').replaceChildren(...(result.failures || []).map(function(item) {
+              var row = document.createElement('li');
+              row.textContent = item.title + ' — ' + item.detail;
+              return row;
+            }));
+          }
           playlistTrackName.textContent = '';
           api.storeGet('downloader.history').then(function(h) { renderHistory(h || []); });
-          try { new Notification('SixteenCloud', { body: _t('downloader.playlist_complete', {count: '' + result.total}) }); } catch(e) {}
+          if (result.total) try { new Notification('SixteenCloud', { body: _t('downloader.playlist_complete', {count: '' + result.total}) }); } catch(e) {}
           return;
         }
         dlBtn.disabled = false;
@@ -483,7 +509,7 @@ export function getDownloaderOverlayScript(): string {
         }
       });
 
-      api.onDownloadQueueState(function(state) {
+      function renderQueue(state) {
         queuePausedState = state.paused;
         queueToggle.innerHTML = state.paused ? QUEUE_PLAY_SVG : QUEUE_PAUSE_SVG;
         queueToggle.title = state.paused ? _t('downloader.queue_resume') : _t('downloader.queue_pause');
@@ -495,19 +521,27 @@ export function getDownloaderOverlayScript(): string {
         queueList.innerHTML = state.items.map(function(item) {
           var statusClass = item.status === 'downloading' ? 'downloading' : item.status === 'done' ? 'done' : item.status === 'error' ? 'error' : 'pending';
           var statusIcon = '<span class="sc-queue-status ' + statusClass + '" aria-hidden="true"></span>';
-          var removeBtn = (item.status === 'pending') ? ' <button class="sc-queue-remove sc-overlay-btn-icon" data-id="' + window.__scEscapeHtml(item.trackId) + '" title="Remove" aria-label="Remove">&times;</button>' : '';
+          var btn = function(action, label) {
+            return ' <button type="button" class="sc-overlay-btn sc-overlay-btn-secondary" data-action="' + action + '" data-id="' +
+              window.__scEscapeHtml(item.trackId) + '">' + window.__scEscapeHtml(_t('downloader.' + label)) + '</button>';
+          };
+          var actions = item.status === 'downloading' ? btn('cancel', 'cancel') : btn('remove', 'remove');
+          if (item.status === 'error' || item.status === 'cancelled') actions = btn('retry', 'retry') + actions;
           var errLine = (item.status === 'error' && item.error)
             ? '<div style="color:var(--sc-danger);margin-top:2px;">' + window.__scEscapeHtml(item.error) + '</div>' : '';
-          return '<li class="sc-overlay-list-item" style="font-size:12px;display:flex;align-items:center;justify-content:space-between;"><div>' +
+          if (item.status === 'cancelled') errLine = '<div>' + _t('downloader.cancelled') + '</div>';
+          return '<li class="sc-overlay-list-item" style="font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;"><div>' +
             statusIcon + ' ' + window.__scEscapeHtml(item.title || '') + ' — ' + window.__scEscapeHtml(item.artist || '') +
-            errLine + '</div>' + removeBtn + '</li>';
+            errLine + '</div><div>' + actions + '</div></li>';
         }).join('');
-        // Bind remove buttons
-        queueList.querySelectorAll('.sc-queue-remove').forEach(function(el) {
-          el.addEventListener('click', function() {
-            api.downloadQueueRemove(el.dataset.id);
-          });
-        });
+      }
+      api.onDownloadQueueState(renderQueue);
+      api.downloadQueueGet().then(renderQueue);
+      queueList.addEventListener('click', function(event) {
+        var button = event.target.closest('button[data-action]');
+        if (!button) return;
+        var action = { cancel: api.downloadQueueCancel, retry: api.downloadQueueRetry, remove: api.downloadQueueRemove }[button.dataset.action];
+        if (action) action(button.dataset.id);
       });
 
       // === Play queue (Next up) -> download queue, see queue-export.ts ===
