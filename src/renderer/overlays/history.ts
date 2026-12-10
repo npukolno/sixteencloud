@@ -118,91 +118,16 @@ export function getHistoryOverlayScript(): string {
       // Lifetime counters live in history.stats and are never trimmed, so the
       // panel numbers stay right after the visible list hits its limit.
       var lifetime = null;
-      var listen = { seconds: 0, flushed: 0, lastPosition: 0 };
 
       function emptyLifetime() {
         return { dataVersion: 1, tracksTotal: 0, secondsTotal: 0, artists: {}, days: {}, tracks: {} };
       }
 
-      function seedLifetime(tracks) {
-        var s = emptyLifetime();
-        (tracks || []).forEach(function(t) {
-          s.tracksTotal++;
-          s.secondsTotal += (t.duration || 0);
-          if (t.artist) s.artists[t.artist] = (s.artists[t.artist] || 0) + 1;
-          var day = (t.timestamp || '').substring(0, 10);
-          if (day) s.days[day] = (s.days[day] || 0) + 1;
-          var key = t.trackUrl || (t.title + '|' + t.artist);
-          var entry = s.tracks[key] || { count: 0, title: t.title, artist: t.artist, artworkUrl: t.artworkUrl, url: t.trackUrl };
-          entry.count++;
-          s.tracks[key] = entry;
-        });
-        return s;
-      }
-
-      function loadLifetime(callback) {
+      function loadLifetime() {
         api.storeGet('history.stats').then(function(stored) {
-          if (stored && stored.dataVersion === 1) {
-            lifetime = stored;
-            if (callback) callback();
-            return;
-          }
-          // First run after the update: the capped list is the only history we
-          // have, so lifetime totals start from it.
-          api.historyGet().then(function(tracks) {
-            lifetime = seedLifetime(tracks);
-            api.storeSet('history.stats', lifetime);
-            if (callback) callback();
-          });
+          lifetime = stored || emptyLifetime();
+          updateStats();
         });
-      }
-
-      function countPlay(track) {
-        if (!lifetime) return;
-        lifetime.tracksTotal++;
-        var day = new Date().toISOString().substring(0, 10);
-        lifetime.days[day] = (lifetime.days[day] || 0) + 1;
-        if (track.artist) lifetime.artists[track.artist] = (lifetime.artists[track.artist] || 0) + 1;
-        var key = track.trackUrl || (track.title + '|' + track.artist);
-        var entry = lifetime.tracks[key] || { count: 0, title: track.title, artist: track.artist, artworkUrl: track.artworkUrl, url: track.trackUrl };
-        entry.count++;
-        if (track.artworkUrl) entry.artworkUrl = track.artworkUrl;
-        lifetime.tracks[key] = entry;
-      }
-
-      function audioElement() {
-        return window.__scAudioElement || document.querySelector('audio');
-      }
-
-      function accumulateListened() {
-        var el = audioElement();
-        if (!el) return;
-        var pos = el.currentTime;
-        if (typeof pos !== 'number' || !isFinite(pos)) return;
-        if (!el.paused) {
-          var delta = pos - listen.lastPosition;
-          // Seeks, stalls and track switches must not count as listening time.
-          if (delta > 0 && delta < 30) listen.seconds += delta;
-        }
-        listen.lastPosition = pos;
-      }
-
-      function flushSeconds(force) {
-        if (!lifetime) return;
-        var pending = listen.seconds - listen.flushed;
-        if (pending <= 0) return;
-        if (!force && pending < 10) return;
-        lifetime.secondsTotal += Math.round(pending);
-        listen.flushed = listen.seconds;
-        api.storeSet('history.stats', lifetime);
-        updateStats();
-      }
-
-      function resetListen() {
-        listen.seconds = 0;
-        listen.flushed = 0;
-        var el = audioElement();
-        listen.lastPosition = el && typeof el.currentTime === 'number' ? el.currentTime : 0;
       }
 
       statsToggle.addEventListener('click', function() {
@@ -232,6 +157,7 @@ export function getHistoryOverlayScript(): string {
       }
 
       function updateStats() {
+        if (!panel.classList.contains('active')) return;
         var s = lifetime || emptyLifetime();
         totalEl.textContent = s.tracksTotal;
 
@@ -317,14 +243,13 @@ export function getHistoryOverlayScript(): string {
       function loadHistory() {
         api.historyGet().then(function(tracks) {
           allTracks = tracks || [];
-          renderList(allTracks);
-          updateStats();
+          var q = searchInput.value.toLowerCase();
+          renderList(q ? allTracks.filter(function(item) { return (item.title || '').toLowerCase().includes(q) || (item.artist || '').toLowerCase().includes(q); }) : allTracks);
         });
       }
 
       api.storeGet('history.enabled').then(function(val) {
         enabledToggle.checked = val !== false;
-        if (enabledToggle.checked) startHistoryPolling(); else stopHistoryPolling();
       });
 
       api.storeGet('history.maxTracks').then(function(val) {
@@ -333,7 +258,6 @@ export function getHistoryOverlayScript(): string {
 
       enabledToggle.addEventListener('change', function() {
         api.storeSet('history.enabled', enabledToggle.checked);
-        if (enabledToggle.checked) startHistoryPolling(); else stopHistoryPolling();
       });
 
       limitSelect.addEventListener('change', function() {
@@ -361,7 +285,6 @@ export function getHistoryOverlayScript(): string {
           api.historyClear().then(function() {
             allTracks = [];
             lifetime = emptyLifetime();
-            resetListen();
             renderList([]);
             updateStats();
           });
@@ -370,89 +293,13 @@ export function getHistoryOverlayScript(): string {
         box.querySelector('#sc-confirm-no').onclick = function() { box.remove(); };
       });
 
-      loadHistory();
-      loadLifetime(function() { updateStats(); });
-
-      // Auto-record tracks independently of the history panel. The fallback
-      // cadence is relaxed while hidden, then refreshed immediately on resume.
-      var lastTrackUrl = '';
-      var historyPollTimer = null;
-      var historyPolling = false;
-      function isHistoryEnabled() { return enabledToggle.checked; }
-      function recordCurrentTrack() {
-        if (!isHistoryEnabled()) return;
-        // The lifetime counters must be loaded before the first recording, or
-        // the very first play of a session is dropped.
-        if (!lifetime) { loadLifetime(function() { updateStats(); }); return; }
-        accumulateListened();
-        var titleEl = document.querySelector('.playbackSoundBadge__titleLink');
-        var artistEl = document.querySelector('.playbackSoundBadge__lightLink');
-        if (!titleEl) return;
-        var title = titleEl.getAttribute('title') || titleEl.textContent.trim();
-        var artist = artistEl ? (artistEl.getAttribute('title') || artistEl.textContent.trim()) : '';
-        var trackUrl = titleEl.getAttribute('href') || '';
-        if (trackUrl && trackUrl.startsWith('/')) trackUrl = 'https://soundcloud.com' + trackUrl;
-
-        if (trackUrl && trackUrl !== lastTrackUrl) {
-          lastTrackUrl = trackUrl;
-          var artEl = document.querySelector('.playbackSoundBadge__avatar .image__full, .playbackSoundBadge__avatar span[style*="background-image"]');
-          var artworkUrl = '';
-          if (artEl) {
-            var style = artEl.getAttribute('style') || '';
-            var m = style.match(/url\\\\("?([^"\\\\)]+)"?\\\\)/);
-            if (m) artworkUrl = m[1];
-          }
-          var durationEl = document.querySelector('.playbackTimeline__duration span[aria-hidden]');
-          var dur = 0;
-          if (durationEl) {
-            var parts = durationEl.textContent.split(':');
-            dur = (parseInt(parts[0])||0)*60 + (parseInt(parts[1])||0);
-          }
-          // The badge keeps the last track after a restart, so only count a
-          // play once an audio element actually exists (the hook sets it from
-          // HTMLMediaElement.play), otherwise every launch adds a phantom play.
-          if (audioElement()) countPlay({ title: title, artist: artist, artworkUrl: artworkUrl, trackUrl: trackUrl });
-          flushSeconds(true);
-          resetListen();
-          api.historyGet().then(function(stored) {
-            var tracks = Array.isArray(stored) ? stored : [];
-            tracks.push({ title: title, artist: artist, artworkUrl: artworkUrl, trackUrl: trackUrl, timestamp: new Date().toISOString(), duration: dur });
-            var maxTracks = parseInt(limitSelect.value) || 0;
-            if (maxTracks > 0 && tracks.length > maxTracks) tracks = tracks.slice(tracks.length - maxTracks);
-            api.storeSet('history.tracks', tracks);
-            allTracks = tracks;
-            renderList(tracks);
-            updateStats();
-          });
-        } else {
-          flushSeconds(false);
-        }
-      }
-      function stopHistoryPolling() {
-        historyPolling = false;
-        if (historyPollTimer) { clearTimeout(historyPollTimer); historyPollTimer = null; }
-      }
-      function scheduleHistoryPoll() {
-        if (!historyPolling) return;
-        historyPollTimer = setTimeout(function() {
-          historyPollTimer = null;
-          if (!isHistoryEnabled()) { stopHistoryPolling(); return; }
-          recordCurrentTrack();
-          scheduleHistoryPoll();
-        }, document.hidden ? 15000 : 3000);
-      }
-      function startHistoryPolling() {
-        if (historyPolling || !isHistoryEnabled()) return;
-        historyPolling = true;
-        recordCurrentTrack();
-        scheduleHistoryPoll();
-      }
-      document.addEventListener('visibilitychange', function() {
-        if (document.hidden) return;
-        if (isHistoryEnabled()) {
-          recordCurrentTrack();
-          if (!historyPollTimer) scheduleHistoryPoll();
-        }
+      new MutationObserver(function() {
+        if (panel.classList.contains('active')) { loadHistory(); loadLifetime(); }
+      }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+      api.onHistoryUpdated(function(added) {
+        if (!panel.classList.contains('active')) return;
+        if (added) loadHistory();
+        loadLifetime();
       });
     })();
   `;

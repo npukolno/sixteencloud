@@ -281,6 +281,7 @@ export const IPC_CHANNELS = {
   HISTORY_CLEAR: 'history:clear',
   HISTORY_SEARCH: 'history:search',
   LYRICS_FETCH: 'lyrics:fetch',
+  HISTORY_UPDATED: 'history:updated',
   LYRICS_CANDIDATES: 'lyrics:candidates',
   LYRICS_PREF: 'lyrics:pref',
   LSYNC_STATUS: 'lyricsync:status',

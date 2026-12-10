@@ -119,6 +119,7 @@ const api = {
   // History
   historyGet: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_GET),
   historyClear: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_CLEAR),
+  onHistoryUpdated: (callback: (added: boolean) => void): Unsubscribe => subscribe<boolean>(IPC_CHANNELS.HISTORY_UPDATED, callback),
   historySearch: (query: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.HISTORY_SEARCH, query),
 
   // Lyrics (duration in seconds sharpens source matching when known)
