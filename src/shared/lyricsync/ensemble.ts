@@ -4,7 +4,7 @@
 
 import type { LogProbs } from './ctc';
 import { voicedMask } from './dsp';
-import type { Vocab } from './text';
+import { CYR, LAT, type Vocab } from './text';
 
 export interface Part { lp: LogProbs; vocab: Vocab }
 
@@ -77,6 +77,37 @@ export function ensemble(parts: Part[], vocal: Float32Array | null): { lp: LogPr
   }
   logSoftmaxRows(out, T, V);
   return { lp: { data: out, T, V }, weights: w };
+}
+
+/** Put both alphabets on one CTC timeline, using odds against each model's blank. */
+export function bilingualEmissions(ru: Part, en: Part): Part {
+  const blank = 0, delim = 1;
+  const vocab: Vocab = { lang: 'mixed', variant: 'bilingual', vocab: { '|': delim }, blank, delim };
+  const columns: Array<{ part: Part; id: number }> = [];
+  for (const [part, alphabet] of [[ru, CYR], [en, LAT]] as const) {
+    for (const [ch, id] of Object.entries(part.vocab.vocab)) {
+      if ([...ch].length !== 1 || (!alphabet.test(ch) && !(part === en && ch === "'"))) continue;
+      vocab.vocab[ch.toLowerCase()] = 2 + columns.length;
+      columns.push({ part, id });
+    }
+  }
+
+  const T = Math.min(ru.lp.T, en.lp.T), V = 2 + columns.length;
+  const data = new Float32Array(T * V);
+  for (let t = 0; t < T; t++) {
+    const o = t * V;
+    const ruBlank = ru.lp.data[t * ru.lp.V + ru.vocab.blank];
+    const enBlank = en.lp.data[t * en.lp.V + en.vocab.blank];
+    const ruGap = ru.vocab.delim === null ? -1e4 : ru.lp.data[t * ru.lp.V + ru.vocab.delim] - ruBlank;
+    const enGap = en.vocab.delim === null ? -1e4 : en.lp.data[t * en.lp.V + en.vocab.delim] - enBlank;
+    data[o + delim] = Math.max(ruGap, enGap);
+    for (let i = 0; i < columns.length; i++) {
+      const { part, id } = columns[i];
+      data[o + 2 + i] = part.lp.data[t * part.lp.V + id] - (part === ru ? ruBlank : enBlank);
+    }
+  }
+  logSoftmaxRows(data, T, V);
+  return { lp: { data, T, V }, vocab };
 }
 
 /** Silence: only blank is possible. */
