@@ -11,7 +11,7 @@ import { CHROME_UA } from '../shared/constants';
 import { dispatchPlayback, setupPlayback } from './playback';
 import { logWarn } from './logger';
 import { runInPage } from './page';
-import { injectOverlaySystem } from './overlays';
+import { injectOverlaySystem, setupOverlayIPC } from './overlays';
 import { createMainWindow, createSplash } from './window';
 import { setupAdblocker } from './adblocker';
 import { setupGeoBypass } from './geo-bypass';
@@ -55,9 +55,8 @@ installPulseIdentityShim();
 /** Everything injected into the SoundCloud page on each load, in order. */
 function injectPage(win: BrowserWindow, afterInject: () => void): void {
   injectOverlaySystem(win);
-  injectPageScript(win, 'load-watcher');
-  injectPageScript(win, 'media-session');
-  injectPageScript(win, 'lyricsync');
+  void injectPageScript(win, 'load-watcher');
+  void injectPageScript(win, 'media-session');
   runInPage(win, getTitlebarScript()).catch((e: any) => logWarn('Titlebar inject error:', e?.message));
   // After the overlay scripts that define the hooks it calls.
   setImmediate(afterInject);
@@ -110,6 +109,7 @@ app.whenReady().then(() => {
     onUnavailable: () => openOffline(true),
   });
   mainWindow = win;
+  setupOverlayIPC(win);
   setupPlayback(win);
   setupIPC(win);
 

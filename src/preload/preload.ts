@@ -129,6 +129,7 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.LYRICS_PREF, action, key, value),
   lyricsFetch: (artist: string, title: string, duration?: number): Promise<unknown> =>
     ipcRenderer.invoke(IPC_CHANNELS.LYRICS_FETCH, artist, title, duration),
+  loadOverlayPanel: (id: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.OVERLAY_LOAD_PANEL, id),
 
   // Lyrics sync (local models)
   lsyncStatus: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.LSYNC_STATUS),
