@@ -12,6 +12,25 @@
   const year = document.getElementById("year");
   if (year) year.textContent = String(new Date().getFullYear());
 
+  // The release page is the default link if GitHub cannot return asset metadata.
+  const githubRepo = "/npukolno/sixteencloud/releases/download/";
+  const releaseLinks = Array.from(document.querySelectorAll("[data-release-asset]"));
+  if (releaseLinks.length) {
+    fetch("https://api.github.com/repos/npukolno/sixteencloud/releases/latest", { signal: AbortSignal.timeout?.(7000) })
+      .then(response => response.ok ? response.json() : null)
+      .then(release => {
+        if (!Array.isArray(release?.assets)) return;
+        for (const link of releaseLinks) {
+          const extension = link.dataset.releaseAsset;
+          const asset = release.assets.find(item =>
+            typeof item.name === "string" && item.name.startsWith("SixteenCloud") && item.name.endsWith("." + extension));
+          if (!asset || typeof asset.browser_download_url !== "string") continue;
+          const url = new URL(asset.browser_download_url);
+          if (url.origin === "https://github.com" && url.pathname.startsWith(githubRepo)) link.href = url.href;
+        }
+      }).catch(() => {});
+  }
+
   const screenTabs = Array.from(document.querySelectorAll(".screen-tab"));
   const shots = Array.from(document.querySelectorAll(".screen-shot"));
   const screenView = document.getElementById("screenView");
