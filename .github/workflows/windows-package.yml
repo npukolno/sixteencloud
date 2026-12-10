@@ -1,0 +1,67 @@
+name: Windows installer
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      test_upgrade:
+        description: Exercise installing over the public 3.0.4 Windows release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CSC_LINK: ${{ github.event_name == 'workflow_dispatch' && secrets.WINDOWS_CSC_LINK || '' }}
+      CSC_KEY_PASSWORD: ${{ github.event_name == 'workflow_dispatch' && secrets.WINDOWS_CSC_KEY_PASSWORD || '' }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm exec -- electron-builder --win nsis --publish never
+      - name: Install and exercise the packaged app
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem -LiteralPath release -Filter 'SixteenCloud.Setup.*.exe' -File | Select-Object -First 1
+          if (-not $installer) { throw 'The Windows installer was not produced' }
+          if ($env:CSC_LINK -and (Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'Valid') {
+            throw 'The installer does not have a trusted Authenticode signature'
+          }
+          $destination = Join-Path $env:RUNNER_TEMP 'SixteenCloud-installed'
+          if ('${{ github.event_name == 'workflow_dispatch' && inputs.test_upgrade }}' -eq 'true') {
+            $previous = Join-Path $env:RUNNER_TEMP 'SixteenCloud.Setup.3.0.4.exe'
+            curl.exe --fail --location --retry 2 --output $previous 'https://github.com/npukolno/sixteencloud/releases/download/v3.0.4/SixteenCloud.Setup.3.0.4.exe'
+            if ($LASTEXITCODE -ne 0) { throw 'Could not download the previous installer' }
+            $expectedHash = 'f36f0704b06cfceb15c845c06bb1771e859b191631942b73e4bb065740fccaf7'
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath $previous).Hash -ne $expectedHash) { throw 'Previous installer hash mismatch' }
+            $prior = Start-Process -FilePath $previous -ArgumentList '/S', "/D=$destination" -WindowStyle Hidden -Wait -PassThru
+            $previousExe = Join-Path $destination 'SixteenCloud.exe'
+            if ($prior.ExitCode -ne 0 -or (Get-Item -LiteralPath $previousExe).VersionInfo.ProductVersion -notlike '3.0.4*') {
+              throw 'The previous Windows release did not install'
+            }
+          }
+          $result = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$destination" -WindowStyle Hidden -Wait -PassThru
+          if ($result.ExitCode -ne 0) { throw "Install failed with exit code $($result.ExitCode)" }
+          $installed = Join-Path $destination 'SixteenCloud.exe'
+          $expectedVersion = node -p "require('./package.json').version"
+          if ((Get-Item -LiteralPath $installed).VersionInfo.FileVersion -ne $expectedVersion) {
+            throw "The installer did not install version $expectedVersion"
+          }
+          node scripts/smoke-packaged.mjs $installed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SixteenCloud-Windows
+          path: |
+            release/SixteenCloud.Setup.*.exe
+            release/SixteenCloud.Setup.*.exe.blockmap
+            release/latest.yml
