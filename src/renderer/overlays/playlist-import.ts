@@ -197,7 +197,10 @@ export function getImportOverlayScript(): string {
           var id = card.dataset.service, action = button.dataset.action;
           if (action === 'logout') { api.importAccountLogout(id).then(refreshAccounts); return; }
           var target = action === 'main' ? (card.classList.contains('connected') ? 'likes' : 'login') : action;
-          api.importAccountOpen(id, target).then(function() {
+          if (target !== 'login') setStatus(_t('import.loading'));
+          api.importAccountOpen(id, target).then(function(result) {
+            if (result && (result.playlists || result.error)) { showLoaded(result); return; }
+            if (result && result.signedIn) { setStatus(_t('import.connected')); refreshAccounts(); return; }
             windowBox.hidden = false;
             setStatus(target === 'login' ? _t('import.window_opened') : _t('import.account_opened'));
           });
