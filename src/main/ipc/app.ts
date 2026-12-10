@@ -1,12 +1,13 @@
-import { ipcMain, session, type BrowserWindow } from 'electron';
-import { CHROME_UA, IPC_CHANNELS } from '../../shared/constants';
+import { dialog, ipcMain, session, type BrowserWindow } from 'electron';
+import { CHROME_UA, IPC_CHANNELS, SOUNDCLOUD_URL } from '../../shared/constants';
+import { t } from '../../shared/i18n';
 import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { clickScript } from '../../shared/sc-selectors';
 import { getCoverPalette } from '../cover-palette';
 import { checkForUpdatesManual } from '../updater';
 import { assertMainRenderer } from './guard';
 import { eFetch } from './net';
-import { getStore } from './store';
+import { getStore, setSecret } from './store';
 
 const PROXY_RE = /^(https?|socks5):\/\//i;
 
@@ -42,8 +43,21 @@ export function setupAppIPC(mainWindow: BrowserWindow): void {
 
   ipcMain.handle(IPC_CHANNELS.SETTINGS_CLEAR_CACHE, async (event) => {
     assertMainRenderer(event, mainWindow);
-    await session.defaultSession.clearCache();
-    await session.defaultSession.clearStorageData();
+    await mainWindow.webContents.session.clearCache();
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SETTINGS_RESET_SESSION, async (event) => {
+    assertMainRenderer(event, mainWindow);
+    const { response } = await dialog.showMessageBox(mainWindow, {
+      type: 'warning', message: t('settings.reset_session'), detail: t('settings.reset_session_detail'),
+      buttons: [t('common.no'), t('settings.reset_session')], defaultId: 0, cancelId: 0,
+    });
+    if (response !== 1 || mainWindow.isDestroyed()) return false;
+    await mainWindow.webContents.session.clearStorageData({ origin: new URL(SOUNDCLOUD_URL).origin });
+    setSecret('authToken.token', '');
+    store.set('authToken.enabled', false);
+    mainWindow.reload();
+    return true;
   });
 
   ipcMain.handle(IPC_CHANNELS.AD_TOGGLE, (event, enabled: boolean) => {

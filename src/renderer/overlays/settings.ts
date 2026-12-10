@@ -191,6 +191,9 @@ export function getSettingsOverlayHTML(): string {
         <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-set-clear-cache">
           ${t('settings.clear_cache')}
         </button>
+        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-set-reset-session">
+          ${t('settings.reset_session')}
+        </button>
       </div>
 
       <div class="sc-overlay-group" style="margin-top: 12px;">
@@ -210,7 +213,7 @@ export function getSettingsOverlayScript(): string {
   const _tr = JSON.stringify(getScriptTranslations([
     'settings.checking', 'settings.update_available', 'settings.up_to_date',
     'settings.check_failed', 'settings.clearing', 'settings.cache_cleared',
-    'settings.clear_cache', 'settings.reset_confirm',
+    'settings.clear_cache', 'settings.reset_confirm', 'settings.storage_failed',
     'settings.download_update', 'settings.downloading_update', 'settings.restart_to_update',
     'settings.profile_exported', 'settings.profile_imported', 'settings.profile_failed',
     'common.yes', 'common.no',
@@ -680,11 +683,21 @@ export function getSettingsOverlayScript(): string {
         clearCache.textContent = _t('settings.clearing');
         api.settingsClearCache().then(function() {
           clearCache.textContent = _t('settings.cache_cleared');
+        }).catch(function() {
+          clearCache.textContent = _t('settings.storage_failed');
+        }).finally(function() {
           setTimeout(function() {
             clearCache.textContent = _t('settings.clear_cache');
             clearCache.disabled = false;
           }, 2000);
         });
+      });
+      var resetSession = panel.querySelector('#sc-set-reset-session');
+      resetSession.addEventListener('click', function() {
+        resetSession.disabled = true;
+        api.settingsResetSession().catch(function() {
+          window.__scToast?.(_t('settings.storage_failed'), { kind: 'error' });
+        }).finally(function() { resetSession.disabled = false; });
       });
 
       resetAll.addEventListener('click', function() {

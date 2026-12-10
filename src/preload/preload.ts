@@ -103,6 +103,7 @@ const api = {
   // Settings
   settingsClearCache: (): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_CLEAR_CACHE),
+  settingsResetSession: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_RESET_SESSION),
   /** Save every customisable setting to a JSON file (native save dialog, no secrets). */
   settingsExport: (): Promise<{ canceled: boolean; count?: number }> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_EXPORT),
