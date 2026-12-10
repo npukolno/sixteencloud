@@ -11,6 +11,7 @@ import {
   parseYouTubeItems, parseYouTubePage, yandexTrack, type SourceRef, type YandexTrack,
 } from '../../shared/playlist-sources';
 import { isTrustedSoundCloudUrl } from '../../shared/security';
+import { IMPORT_SERVICES, importService } from '../../shared/import-services';
 import { logInfo, logWarn } from '../logger';
 import { routeLikeMain } from '../network';
 import { assertMainRenderer, safeSend } from './guard';
@@ -415,16 +416,57 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
     } catch (error) { return errorResult(error); }
   });
 
+  const notifyAccounts = () => safeSend(mainWindow, IPC_CHANNELS.IMPORT_ACCOUNTS_CHANGED);
+  async function showImportWindow(url: string): Promise<void> {
+    if (!importWindow || importWindow.isDestroyed()) {
+      importWindow = await prepareWindow(true);
+      importWindow.on('closed', () => { importWindow = null; notifyAccounts(); });
+      importWindow.webContents.on('did-navigate', notifyAccounts);
+    }
+    importWindow.show();
+    importWindow.focus();
+    await importWindow.loadURL(url).catch(() => {});
+  }
+
   ipcMain.handle(IPC_CHANNELS.IMPORT_OPEN_WINDOW, async (event, url: unknown) => {
     assertMainRenderer(event, mainWindow);
     if (typeof url !== 'string' || !detectSource(url)) return false;
-    if (!importWindow || importWindow.isDestroyed()) {
-      importWindow = await prepareWindow(true);
-      importWindow.on('closed', () => { importWindow = null; });
-    }
-    importWindow.show();
-    await importWindow.loadURL(detectSource(url)?.service === 'vk' ? url.replace('://vk.com/', '://m.vk.com/') : url).catch(() => {});
+    await showImportWindow(detectSource(url)?.service === 'vk' ? url.replace('://vk.com/', '://m.vk.com/') : url);
     return true;
+  });
+
+  // Accounts: the service's own sign-in page in the import window; signed in means its session cookie exists there.
+  ipcMain.handle(IPC_CHANNELS.IMPORT_ACCOUNTS, async (event) => {
+    assertMainRenderer(event, mainWindow);
+    const cookies = session.fromPartition(IMPORT_PARTITION).cookies;
+    return Promise.all(IMPORT_SERVICES.map(async service => ({
+      id: service.id,
+      connected: service.session ? (await cookies.get(service.session).catch(() => [])).length > 0 : null,
+    })));
+  });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_ACCOUNT_OPEN, async (event, id: unknown, target: unknown) => {
+    assertMainRenderer(event, mainWindow);
+    const service = importService(id);
+    if (!service) return false;
+    await showImportWindow(target === 'likes' ? service.likesUrl : target === 'playlists' ? service.playlistsUrl : service.loginUrl);
+    return true;
+  });
+
+  ipcMain.handle(IPC_CHANNELS.IMPORT_ACCOUNT_LOGOUT, async (event, id: unknown) => {
+    assertMainRenderer(event, mainWindow);
+    const service = importService(id);
+    if (!service) return;
+    const ses = session.fromPartition(IMPORT_PARTITION);
+    const origins = new Set([service.loginUrl, service.likesUrl, service.session?.url].filter((u): u is string => !!u).map(u => new URL(u).origin));
+    const domains = new Set([...origins].map(o => new URL(o).hostname.split('.').slice(-2).join('.')));
+    for (const cookie of await ses.cookies.get({})) {
+      const host = (cookie.domain || '').replace(/^[.]/, '');
+      if (![...domains].some(d => host === d || host.endsWith('.' + d))) continue;
+      await ses.cookies.remove(`https://${host}${cookie.path || '/'}`, cookie.name).catch(() => {});
+    }
+    for (const origin of origins) await ses.clearStorageData({ origin, storages: ['localstorage', 'indexdb', 'serviceworkers', 'cachestorage'] }).catch(() => {});
+    notifyAccounts();
   });
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_FROM_WINDOW, async (event) => {
