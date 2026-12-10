@@ -10,10 +10,9 @@ export function eFetch(url: string, opts: RequestInit = {}): Promise<Response> {
 }
 
 export function fetchWithTimeout(url: string, timeoutMs: number, opts: RequestInit = {}): Promise<Response> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timeout')), timeoutMs);
-    eFetch(url, opts).then((r) => { clearTimeout(timer); resolve(r); }).catch((e) => { clearTimeout(timer); reject(e); });
-  });
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout;
+  return eFetch(url, { ...opts, signal });
 }
 
 /** Read a whole (small) response body, refusing anything over maxBytes. */

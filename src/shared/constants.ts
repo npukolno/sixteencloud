@@ -282,6 +282,7 @@ export const IPC_CHANNELS = {
   HISTORY_SEARCH: 'history:search',
   HISTORY_UPDATED: 'history:updated',
   LYRICS_FETCH: 'lyrics:fetch',
+  LYRICS_CANCEL: 'lyrics:cancel',
   OVERLAY_LOAD_PANEL: 'overlay:load-panel',
   LYRICS_CANDIDATES: 'lyrics:candidates',
   LYRICS_PREF: 'lyrics:pref',

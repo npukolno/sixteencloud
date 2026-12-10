@@ -1,4 +1,5 @@
 import { ipcMain, type BrowserWindow } from 'electron';
+import { setTimeout as delay } from 'timers/promises';
 import { CHROME_UA, IPC_CHANNELS } from '../../shared/constants';
 import { cleanLyricsArtist, cleanLyricsTitle, matchScore, parseSoundCloudTrack, type LyricsQuery } from '../../shared/lyrics-match';
 import { logWarn } from '../logger';
@@ -44,8 +45,8 @@ export function updateLyricsPref(action: string, key: string, value?: unknown): 
   return prefs[key] || null;
 }
 
-/** Synced lyrics made on this computer (lyricsync), offered first among "other versions". */
-export interface LocalLyricsVersion { id: string; label: string; lyrics: string; syncedLyrics: string; durationDiff?: number }
+/** Local lyrics offered first among "other versions". */
+export interface LocalLyricsVersion { id: string; label: string; lyrics: string; syncedLyrics?: string; durationDiff?: number }
 let localProvider: ((key: string) => LocalLyricsVersion[]) | null = null;
 export function setLocalLyricsProvider(fn: (key: string) => LocalLyricsVersion[]): void { localProvider = fn; }
 function localVersions(artist: string, title: string): LocalLyricsVersion[] {
@@ -55,18 +56,24 @@ function localVersions(artist: string, title: string): LocalLyricsVersion[] {
 export function setupLyricsIPC(mainWindow: BrowserWindow): void {
   // Lyrics — multi-source parallel search with caching.
   // Synced-capable: lrclib.net, NetEase, QQ Music. Plain-only: Genius, lyrics.ovh,
-  // Musixmatch, AZLyrics, lyrist, ChartLyrics. lrclib always ranks first.
-  const lyricsCache = new Map<string, { lyrics: string | null; syncedLyrics?: string; source?: string }>();
+  // Musixmatch, AZLyrics, lyrist, ChartLyrics.
+  type LyricsResult = { lyrics: string | null; syncedLyrics?: string; source?: string };
+  const lyricsCache = new Map<string, { value: LyricsResult; until: number }>();
   const LYRICS_TIMEOUT = 4000;
 
+  function remember<T>(cache: Map<string, { value: T; until: number }>, key: string, value: T, ttl: number): void {
+    cache.delete(key);
+    cache.set(key, { value, until: Date.now() + ttl });
+    while (cache.size > 100) cache.delete(cache.keys().next().value!);
+  }
 
   /** NetEase Cloud Music — deep RU/JA/KR catalogue with time-synced LRC. */
-  async function fetchNetease(query: string, duration: number | undefined, wanted: LyricsQuery[]): Promise<{ lyrics: string; syncedLyrics?: string; source: string } | null> {
+  async function fetchNetease(query: string, duration: number | undefined, wanted: LyricsQuery[], signal: AbortSignal): Promise<LyricsResult | null> {
     try {
       const headers = { 'User-Agent': CHROME_UA, 'Referer': 'https://music.163.com/' };
       const searchResp = await fetchWithTimeout(
         `https://music.163.com/api/search/get/web?s=${encodeURIComponent(query)}&type=1&offset=0&limit=8`,
-        LYRICS_TIMEOUT, { headers }
+        LYRICS_TIMEOUT, { headers, signal }
       );
       if (!searchResp.ok) return null;
       const searchData = await searchResp.json() as { result?: { songs?: Array<{ id?: number; name?: string; duration?: number; artists?: Array<{ name?: string }> }> } };
@@ -82,7 +89,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
       if (!song?.id) return null;
       const lyricResp = await fetchWithTimeout(
         `https://music.163.com/api/song/lyric?id=${song.id}&lv=-1&kv=-1&tv=-1`,
-        LYRICS_TIMEOUT, { headers }
+        LYRICS_TIMEOUT, { headers, signal }
       );
       if (!lyricResp.ok) return null;
       const lyricData = await lyricResp.json() as { lrc?: { lyric?: string } };
@@ -94,12 +101,12 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
   }
 
   /** QQ Music — time-synced LRC; search rows carry durations in seconds. */
-  async function fetchQQMusic(query: string, duration: number | undefined, wanted: LyricsQuery[]): Promise<{ lyrics: string; syncedLyrics?: string; source: string } | null> {
+  async function fetchQQMusic(query: string, duration: number | undefined, wanted: LyricsQuery[], signal: AbortSignal): Promise<LyricsResult | null> {
     try {
       const headers = { 'User-Agent': CHROME_UA, 'Referer': 'https://y.qq.com/' };
       const searchResp = await fetchWithTimeout(
         `https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=5&w=${encodeURIComponent(query)}&format=json&new_json=1`,
-        LYRICS_TIMEOUT, { headers }
+        LYRICS_TIMEOUT, { headers, signal }
       );
       if (!searchResp.ok) return null;
       const searchData = await searchResp.json() as { data?: { song?: { list?: Array<{ mid?: string; name?: string; interval?: number; singer?: Array<{ name?: string }> }> } } };
@@ -114,7 +121,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
       if (!song?.mid) return null;
       const lyricResp = await fetchWithTimeout(
         `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(song.mid)}&format=json&nobase64=1&g_tk=5381`,
-        LYRICS_TIMEOUT, { headers: { ...headers, 'Referer': 'https://y.qq.com/portal/player.html' } }
+        LYRICS_TIMEOUT, { signal, headers: { ...headers, 'Referer': 'https://y.qq.com/portal/player.html' } }
       );
       if (!lyricResp.ok) return null;
       const lyricData = await lyricResp.json() as { lyric?: string };
@@ -137,11 +144,11 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
   }
 
   /** lyrist — small public lyrics API, plain text only. */
-  async function fetchLyrist(artist: string, title: string): Promise<{ lyrics: string; source: string } | null> {
+  async function fetchLyrist(artist: string, title: string, signal: AbortSignal): Promise<{ lyrics: string; source: string } | null> {
     try {
       const resp = await fetchWithTimeout(
         `https://lyrist.vercel.app/api/${encodeURIComponent(title)}/${encodeURIComponent(artist)}`,
-        LYRICS_TIMEOUT
+        LYRICS_TIMEOUT, { signal }
       );
       if (!resp.ok) return null;
       const data = await resp.json() as { lyrics?: string };
@@ -154,7 +161,8 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
   // --- Manual lyric choice ----------------------------------------------------
   interface LyricsCandidate { id: string; source: string; label: string; synced: boolean; lyrics: string; syncedLyrics?: string; durationDiff?: number }
 
-  async function collectLyricsCandidates(query: string, dur: number | undefined, altQuery: string | undefined, wanted: LyricsQuery[]): Promise<LyricsCandidate[]> {
+  async function collectLyricsCandidates(query: string, dur: number | undefined, altQuery: string | undefined, wanted: LyricsQuery[], signal: AbortSignal): Promise<LyricsCandidate[]> {
+    const fetchCandidate = (url: string, timeout: number, options?: RequestInit) => fetchWithTimeout(url, timeout, { ...options, signal });
     const out: LyricsCandidate[] = [];
     const add = (c: LyricsCandidate | null) => { if (c && c.lyrics) out.push(c); };
 
@@ -163,7 +171,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
         const qs = Array.from(new Set([query, altQuery || ''].filter(Boolean)));
         const lists = await Promise.all(qs.map(async (q) => {
           try {
-            const resp = await fetchWithTimeout(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, LYRICS_TIMEOUT + 1500);
+            const resp = await fetchCandidate(`https://lrclib.net/api/search?q=${encodeURIComponent(q)}`, LYRICS_TIMEOUT + 1500);
             return resp.ok ? await resp.json() as Array<{ id?: number; trackName?: string; artistName?: string; duration?: number; plainLyrics?: string; syncedLyrics?: string }> : [];
           } catch { return []; }
         }));
@@ -183,13 +191,13 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
     const netease = (async () => {
       try {
         const headers = { 'User-Agent': CHROME_UA, 'Referer': 'https://music.163.com/' };
-        const resp = await fetchWithTimeout(`https://music.163.com/api/search/get/web?s=${encodeURIComponent(query)}&type=1&offset=0&limit=6`, LYRICS_TIMEOUT, { headers });
+        const resp = await fetchCandidate(`https://music.163.com/api/search/get/web?s=${encodeURIComponent(query)}&type=1&offset=0&limit=6`, LYRICS_TIMEOUT, { headers });
         if (!resp.ok) return;
         const data = await resp.json() as { result?: { songs?: Array<{ id?: number; name?: string; duration?: number; artists?: Array<{ name?: string }> }> } };
         const songs = (data.result?.songs || []).slice(0, 5);
         await Promise.all(songs.map(async (song) => {
           try {
-            const lr = await fetchWithTimeout(`https://music.163.com/api/song/lyric?id=${song.id}&lv=-1&kv=-1&tv=-1`, LYRICS_TIMEOUT, { headers });
+            const lr = await fetchCandidate(`https://music.163.com/api/song/lyric?id=${song.id}&lv=-1&kv=-1&tv=-1`, LYRICS_TIMEOUT, { headers });
             if (!lr.ok) return;
             const lrc = (((await lr.json()) as { lrc?: { lyric?: string } }).lrc?.lyric || '').trim();
             if (lrc.length < 20) return;
@@ -208,13 +216,13 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
     const qq = (async () => {
       try {
         const headers = { 'User-Agent': CHROME_UA, 'Referer': 'https://y.qq.com/' };
-        const resp = await fetchWithTimeout(`https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=5&w=${encodeURIComponent(query)}&format=json&new_json=1`, LYRICS_TIMEOUT, { headers });
+        const resp = await fetchCandidate(`https://c.y.qq.com/soso/fcgi-bin/client_search_cp?p=1&n=5&w=${encodeURIComponent(query)}&format=json&new_json=1`, LYRICS_TIMEOUT, { headers });
         if (!resp.ok) return;
         const data = await resp.json() as { data?: { song?: { list?: Array<{ mid?: string; name?: string; interval?: number; singer?: Array<{ name?: string }> }> } } };
         const songs = (data.data?.song?.list || []).slice(0, 4);
         await Promise.all(songs.map(async (song) => {
           try {
-            const lr = await fetchWithTimeout(
+            const lr = await fetchCandidate(
               `https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=${encodeURIComponent(song.mid || '')}&format=json&nobase64=1&g_tk=5381`,
               LYRICS_TIMEOUT, { headers: { ...headers, 'Referer': 'https://y.qq.com/portal/player.html' } });
             if (!lr.ok) return;
@@ -236,14 +244,14 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
     // Genius has plain text for many tracks the synced catalogues lack.
     const genius = (async () => {
       try {
-        const resp = await fetchWithTimeout(`https://genius.com/api/search/song?q=${encodeURIComponent(query)}`, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
+        const resp = await fetchCandidate(`https://genius.com/api/search/song?q=${encodeURIComponent(query)}`, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
         if (!resp.ok) return;
         const data = await resp.json() as { response?: { sections?: Array<{ hits?: Array<{ result?: { url?: string; title?: string; primary_artist?: { name?: string } } }> }> } };
         const hits = (data.response?.sections?.[0]?.hits || []).slice(0, 3);
         await Promise.all(hits.map(async (h) => {
           try {
             if (!h.result?.url) return;
-            const page = await fetchWithTimeout(h.result.url, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
+            const page = await fetchCandidate(h.result.url, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
             if (!page.ok) return;
             const lyrics = extractGeniusLyrics(await page.text());
             if (!lyrics) return;
@@ -273,10 +281,9 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
       .slice(0, 14);
   }
 
-  ipcMain.handle(IPC_CHANNELS.LYRICS_CANDIDATES, async (event, artist: string, title: string, duration?: number, customQuery?: string) => {
-    assertMainRenderer(event, mainWindow);
-    if (typeof artist !== 'string' || typeof title !== 'string' || artist.length > 500 || title.length > 500) throw new Error('Invalid lyrics query');
-    const dur = (typeof duration === 'number' && Number.isFinite(duration) && duration > 1 && duration < 24 * 3600) ? duration : undefined;
+  const candidateCache = new Map<string, { value: LyricsCandidate[]; until: number }>();
+  const candidateJobs = new Map<string, { signal: AbortSignal; result: Promise<LyricsCandidate[]> }>();
+  function candidates(artist: string, title: string, dur?: number, customQuery?: string, abort?: AbortSignal): Promise<LyricsCandidate[]> {
     let query = typeof customQuery === 'string' && customQuery.trim() ? customQuery.trim().slice(0, 300) : '';
     const parsed = parseSoundCloudTrack(artist, title);
     if (!query) {
@@ -289,10 +296,33 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
     const wanted: LyricsQuery[] = customQuery && customQuery.trim()
       ? [{ artist: query, title: query }]
       : (parsed.length ? parsed : [{ artist: query, title: query }]);
-    const found = await collectLyricsCandidates(query, dur, altQuery, wanted);
-    // This computer's own syncs of exactly this track come first.
+    const key = JSON.stringify([artist.toLowerCase(), title.toLowerCase(), dur ? Math.round(dur) : 0, customQuery ? query : '']);
+    const cached = candidateCache.get(key);
+    if (cached && cached.until > Date.now()) return Promise.resolve(cached.value);
+    const active = candidateJobs.get(key);
+    if (active && !active.signal.aborted) {
+      return active.result.then(found => active.signal.aborted && !abort ? candidates(artist, title, dur, customQuery) : found);
+    }
+    const timeout = AbortSignal.timeout(14_000);
+    const signal = abort ? AbortSignal.any([abort, timeout]) : timeout;
+    const result = collectLyricsCandidates(query, dur, altQuery, wanted, signal).then(found => {
+      if (!signal.aborted) remember(candidateCache, key, found, found.length ? 30 * 60_000 : 60_000);
+      return found;
+    }).finally(() => {
+      if (candidateJobs.get(key)?.signal === signal) candidateJobs.delete(key);
+    });
+    candidateJobs.set(key, { signal, result });
+    return result;
+  }
+
+  ipcMain.handle(IPC_CHANNELS.LYRICS_CANDIDATES, async (event, artist: string, title: string, duration?: number, customQuery?: string) => {
+    assertMainRenderer(event, mainWindow);
+    if (typeof artist !== 'string' || typeof title !== 'string' || artist.length > 500 || title.length > 500) throw new Error('Invalid lyrics query');
+    const dur = (typeof duration === 'number' && Number.isFinite(duration) && duration > 1 && duration < 24 * 3600) ? duration : undefined;
+    const found = await candidates(artist, title, dur, customQuery);
+    // Locally saved versions of exactly this track come first.
     const own: LyricsCandidate[] = localVersions(artist, title).map((v) => ({
-      id: `sixteen:${v.id}`, source: 'sixteen', label: v.label, synced: true, lyrics: v.lyrics, syncedLyrics: v.syncedLyrics, durationDiff: v.durationDiff,
+      id: `sixteen:${v.id}`, source: 'sixteen', label: v.label, synced: !!v.syncedLyrics, lyrics: v.lyrics, syncedLyrics: v.syncedLyrics, durationDiff: v.durationDiff,
     }));
     return own.concat(found);
   });
@@ -303,14 +333,8 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
     return updateLyricsPref(action, key, value);
   });
 
-  ipcMain.handle(IPC_CHANNELS.LYRICS_FETCH, async (event, artist: string, title: string, duration?: number) => {
-    assertMainRenderer(event, mainWindow);
-    if (typeof artist !== 'string' || typeof title !== 'string' || artist.length > 500 || title.length > 500) throw new Error('Invalid lyrics query');
-    // Duration comes from the playing audio element; it sharpens source matching.
-    const dur = (typeof duration === 'number' && Number.isFinite(duration) && duration > 1 && duration < 24 * 3600) ? duration : undefined;
-    const cacheKey = (artist + '|' + title + (dur ? '|d' + Math.round(dur) : '')).toLowerCase();
-    if (lyricsCache.has(cacheKey)) return lyricsCache.get(cacheKey);
-
+  async function searchLyrics(artist: string, title: string, dur: number | undefined, signal: AbortSignal): Promise<LyricsResult> {
+    const fetchSource = (url: string, timeout: number, options?: RequestInit) => fetchWithTimeout(url, timeout, { ...options, signal });
     const variations = parseSoundCloudTrack(artist, title);
     if (!variations.length) variations.push({ artist: cleanLyricsArtist(artist), title: cleanLyricsTitle(title) || title });
 
@@ -319,10 +343,10 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
 
     // ===== Phase 1: synced-capable sources, all in parallel =====
     // lrclib (exact gets incl. duration + two search flavours), NetEase LRC, QQ Music LRC.
-    // Any synced result wins; lrclib ranks above the rest, then NetEase, then QQ Music.
+    // A matched synced result can be shown while the slower providers are still running.
     try {
       const lrclibPromises = variations.map(v =>
-        fetchWithTimeout(
+        fetchSource(
           `https://lrclib.net/api/get?artist_name=${encodeURIComponent(v.artist)}&track_name=${encodeURIComponent(v.title)}${dur ? '&duration=' + Math.round(dur) : ''}`,
           LYRICS_TIMEOUT
         ).then(async resp => (resp.ok ? await resp.json() as LrclibEntry : null)).catch(() => null)
@@ -334,26 +358,28 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
         ...variations.slice(1, 4).map(v => `https://lrclib.net/api/search?q=${encodeURIComponent(v.artist + ' ' + v.title)}`),
         `https://lrclib.net/api/search?q=${encodeURIComponent(v0.title)}`,
       ].map(url =>
-        fetchWithTimeout(url, LYRICS_TIMEOUT)
+        fetchSource(url, LYRICS_TIMEOUT)
           .then(async resp => (resp.ok ? await resp.json() as LrclibEntry[] : []))
           .catch(() => [] as LrclibEntry[])
       );
 
-      const [exactEntries, searchLists, netease, qqmusic] = await Promise.all([
-        Promise.all(lrclibPromises),
-        Promise.all(lrclibSearchPromises),
-        fetchNetease(searchQ, dur, variations),
-        fetchQQMusic(searchQ, dur, variations),
-      ]);
-
-      const lrclib = pickLrclib(exactEntries.concat(...searchLists), dur, variations);
-
-      const synced = [lrclib, netease, qqmusic].find(r => r && r.syncedLyrics);
-      if (synced) { lyricsCache.set(cacheKey, synced); return synced; }
-
-      const earlyPlain = lrclib || netease;
-      if (earlyPlain && earlyPlain.lyrics) { lyricsCache.set(cacheKey, earlyPlain); return earlyPlain; }
-    } catch (e: any) { logWarn('Lyrics phase 1 failed:', e?.message); }
+      const netease = fetchNetease(searchQ, dur, variations, signal);
+      const qqmusic = fetchQQMusic(searchQ, dur, variations, signal);
+      const catalog = Promise.all([Promise.all(lrclibPromises), Promise.all(lrclibSearchPromises)])
+        .then(([exact, lists]) => pickLrclib(exact.concat(...lists), dur, variations));
+      const synced = await Promise.any([
+        ...lrclibPromises.map(entry => entry.then(value => pickLrclib([value], dur, variations))),
+        catalog, netease, qqmusic,
+      ].map(async source => {
+        const match = await source;
+        if (match?.syncedLyrics) return match;
+        throw new Error('No matched synced lyrics');
+      })).catch(() => null);
+      if (synced) return synced;
+      const earlyPlain = (await catalog) || (await netease);
+      if (earlyPlain?.lyrics) return earlyPlain;
+    } catch (e: any) { if (!signal.aborted) logWarn('Lyrics phase 1 failed:', e?.message); }
+    signal.throwIfAborted();
 
     // ===== Phase 2: plain-text sources (all parallel) =====
     try {
@@ -364,7 +390,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
           const queries = Array.from(new Set(variations.slice(0, 3).map(v => `${v.artist} ${v.title}`).concat(v0.title)));
           const lists = await Promise.all(queries.map(async (q) => {
             try {
-              const r = await fetchWithTimeout(`https://genius.com/api/search/song?q=${encodeURIComponent(q)}`, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
+              const r = await fetchSource(`https://genius.com/api/search/song?q=${encodeURIComponent(q)}`, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
               if (!r.ok) return [] as GHit[];
               const d = await r.json() as { response?: { sections?: Array<{ hits?: GHit[] }> } };
               return d.response?.sections?.[0]?.hits || [];
@@ -377,7 +403,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
             .filter((x) => x.m > 0)
             .sort((a, b) => b.m - a.m);
           for (const { h } of ranked.slice(0, 2)) {
-            const pageResp = await fetchWithTimeout(h.result!.url!, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
+            const pageResp = await fetchSource(h.result!.url!, LYRICS_TIMEOUT + 2000, { headers: { 'User-Agent': CHROME_UA } });
             if (!pageResp.ok) continue;
             const lyrics = extractGeniusLyrics(await pageResp.text());
             if (lyrics) return { lyrics, source: 'genius' };
@@ -391,7 +417,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
         try {
           if (!MUSIXMATCH_API_KEY) return null;
           // Step 1: search for the track
-          const searchResp = await fetchWithTimeout(
+          const searchResp = await fetchSource(
             `https://api.musixmatch.com/ws/1.1/track.search?q_track=${encodeURIComponent(v0.title)}&q_artist=${encodeURIComponent(v0.artist)}&page_size=1&page=1&s_track_rating=desc&apikey=${MUSIXMATCH_API_KEY}`,
             LYRICS_TIMEOUT
           );
@@ -403,7 +429,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
           if (!trackId) return null;
 
           // Step 2: get lyrics
-          const lyricsResp = await fetchWithTimeout(
+          const lyricsResp = await fetchSource(
             `https://api.musixmatch.com/ws/1.1/track.lyrics.get?track_id=${trackId}&apikey=${MUSIXMATCH_API_KEY}`,
             LYRICS_TIMEOUT
           );
@@ -424,7 +450,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
       // --- lyrics.ovh ---
       const ovhPromise = (async (): Promise<{ lyrics: string; source: string } | null> => {
         try {
-          const resp = await fetchWithTimeout(
+          const resp = await fetchSource(
             `https://api.lyrics.ovh/v1/${encodeURIComponent(v0.artist)}/${encodeURIComponent(v0.title)}`,
             LYRICS_TIMEOUT
           );
@@ -442,7 +468,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
           const azArtist = v0.artist.toLowerCase().replace(/[^a-z0-9]/g, '');
           const azTitle = v0.title.toLowerCase().replace(/[^a-z0-9]/g, '');
           if (!azArtist || !azTitle) return null;
-          const resp = await fetchWithTimeout(
+          const resp = await fetchSource(
             `https://www.azlyrics.com/lyrics/${azArtist}/${azTitle}.html`,
             LYRICS_TIMEOUT,
             { headers: { 'User-Agent': CHROME_UA } }
@@ -456,7 +482,7 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
       // --- ChartLyrics API (XML) ---
       const chartlyricsPromise = (async (): Promise<{ lyrics: string; source: string } | null> => {
         try {
-          const resp = await fetchWithTimeout(
+          const resp = await fetchSource(
             `https://api.chartlyrics.com/apiv1.asmx/SearchLyricDirect?artist=${encodeURIComponent(v0.artist)}&song=${encodeURIComponent(v0.title)}`,
             LYRICS_TIMEOUT
           );
@@ -466,23 +492,84 @@ export function setupLyricsIPC(mainWindow: BrowserWindow): void {
         } catch { return null; }
       })();
 
-      const results = await Promise.all([
+      const available: Array<{ lyrics: string; source: string }> = [];
+      const searches = [
         geniusPromise, musixmatchPromise, ovhPromise, azlyricsPromise, chartlyricsPromise,
-        fetchLyrist(v0.artist, v0.title),
-      ]);
-
-      // Pick the best result — prefer longest lyrics (usually most complete)
-      const valid = results.filter((r): r is { lyrics: string; source: string } => r !== null && r.lyrics.length > 20);
-      if (valid.length > 0) {
-        valid.sort((a, b) => b.lyrics.length - a.lyrics.length);
-        const best = valid[0];
-        lyricsCache.set(cacheKey, best);
-        return best;
+        fetchLyrist(v0.artist, v0.title, signal),
+      ].map(async search => {
+        const item = await search;
+        if (!item || item.lyrics.length <= 20) throw new Error('No usable lyrics');
+        available.push(item);
+      });
+      const settled = Promise.allSettled(searches);
+      await Promise.any(searches).catch(() => {});
+      if (available.length) {
+        await Promise.race([settled, delay(650, undefined, { signal, ref: false })]);
+        available.sort((a, b) => b.lyrics.length - a.lyrics.length);
+        return available[0];
       }
-    } catch (e: any) { logWarn('Lyrics phase 2 failed:', e?.message); }
+    } catch (e: any) { if (!signal.aborted) logWarn('Lyrics phase 2 failed:', e?.message); }
 
-    const noResult = { lyrics: null };
-    lyricsCache.set(cacheKey, noResult);
-    return noResult;
+    return { lyrics: null };
+  }
+
+  interface Lookup { controller: AbortController; consumers: Set<string>; result: Promise<LyricsResult> }
+  const inFlight = new Map<string, Lookup>();
+  const tokens = new Map<string, Lookup>();
+  function release(token: string): void {
+    const lookup = tokens.get(token);
+    tokens.delete(token);
+    if (!lookup) return;
+    lookup.consumers.delete(token);
+    if (!lookup.consumers.size) lookup.controller.abort();
+  }
+  ipcMain.handle(IPC_CHANNELS.LYRICS_CANCEL, (event, token: unknown) => {
+    assertMainRenderer(event, mainWindow);
+    if (typeof token === 'string') release(token);
+  });
+  const abortLookups = () => {
+    for (const lookup of inFlight.values()) lookup.controller.abort();
+    inFlight.clear();
+    tokens.clear();
+  };
+  mainWindow.webContents.on('did-start-navigation', details => {
+    if (details.isMainFrame && !details.isSameDocument) abortLookups();
+  });
+  mainWindow.once('closed', abortLookups);
+
+  ipcMain.handle(IPC_CHANNELS.LYRICS_FETCH, (event, artist: string, title: string, duration?: number, token?: string) => {
+    assertMainRenderer(event, mainWindow);
+    if (typeof artist !== 'string' || typeof title !== 'string' || artist.length > 500 || title.length > 500) throw new Error('Invalid lyrics query');
+    const dur = (typeof duration === 'number' && Number.isFinite(duration) && duration > 1 && duration < 24 * 3600) ? duration : undefined;
+    const key = JSON.stringify([artist.toLowerCase(), title.toLowerCase(), dur ? Math.round(dur) : 0]);
+    const cached = lyricsCache.get(key);
+    if (cached && cached.until > Date.now()) return cached.value;
+    const request = typeof token === 'string' && token.length <= 64 ? token : '';
+    let lookup = inFlight.get(key);
+    if (request && tokens.get(request) !== lookup) release(request);
+    if (!lookup || lookup.controller.signal.aborted) {
+      const controller = new AbortController();
+      const foreground = new AbortController();
+      const signal = AbortSignal.any([controller.signal, foreground.signal, AbortSignal.timeout(20_000)]);
+      const consumers = new Set<string>();
+      const result = searchLyrics(artist, title, dur, signal).catch(() => ({ lyrics: null } as LyricsResult))
+        .then(value => {
+          foreground.abort();
+          if (!controller.signal.aborted) remember(lyricsCache, key, value, value.lyrics ? 30 * 60_000 : 60_000);
+          const prefetch = request && value.lyrics
+            ? delay(750, undefined, { signal: controller.signal, ref: false }).then(() => candidates(artist, title, dur, undefined, controller.signal))
+            : Promise.resolve();
+          void prefetch.catch(() => {}).finally(() => {
+            if (inFlight.get(key)?.controller === controller) inFlight.delete(key);
+            for (const id of consumers) if (tokens.get(id)?.controller === controller) tokens.delete(id);
+          });
+          return value;
+        });
+      lookup = { controller, consumers, result };
+      inFlight.set(key, lookup);
+    }
+    lookup.consumers.add(request);
+    if (request) tokens.set(request, lookup);
+    return lookup.result;
   });
 }
