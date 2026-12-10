@@ -1669,25 +1669,41 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 /* ===== Equalizer ===== */
-.sc-overlay-panel[data-overlay="equalizer"] .sc-overlay-body {
-  align-self: center;
-  width: 100%;
-  max-width: 600px;
-  box-sizing: border-box;
-}
-
-.sc-eq-response {
-  display: block;
-  width: 100%;
+.sc-eq-plot {
+  position: relative;
   margin-bottom: 8px;
   background: var(--sc-surface);
   border-radius: 10px;
 }
 
-.sc-eq-response text {
-  fill: var(--sc-text-muted);
+/* Stretched to the panel width; strokes don't scale and the labels are HTML, so nothing distorts. */
+.sc-eq-response {
+  display: block;
+  width: 100%;
+  height: 132px;
+}
+
+.sc-eq-axis {
+  position: absolute;
   font-size: 11px;
+  line-height: 1;
+  color: var(--sc-text-muted);
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.sc-eq-axis-y {
+  left: 0;
+  width: 10%;
+  padding-right: 6px;
+  text-align: right;
+  transform: translateY(-50%);
+}
+
+.sc-eq-axis-x {
+  top: 93%;
+  transform: translate(-50%, -50%);
 }
 
 .sc-eq-grid,
