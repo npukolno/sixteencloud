@@ -3,9 +3,10 @@ import { IPC_CHANNELS } from '../shared/constants';
 import { TrackInfo } from '../shared/types';
 import { getStore } from './ipc';
 import { logInfo } from './logger';
-import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../shared/security';
 import { t } from '../shared/i18n';
 import { DiscordIpcClient } from './discord-ipc';
+import { assertMainRenderer } from './ipc/guard';
+import { subscribePlayback } from './playback';
 
 const DISCORD_CLIENT_ID = '1488109970095607908';
 // Asset name in Discord Developer Portal — upload icon.png as 'sixteencloud' asset
@@ -251,24 +252,16 @@ function updatePresence(force = false): void {
 export function setupDiscordRPC(win: BrowserWindow): void {
   mainWin = win;
 
-  // Listen for track info updates from renderer
-  ipcMain.on(IPC_CHANNELS.TRACK_INFO, (event, info: TrackInfo) => {
-    if (event.sender !== win.webContents) return;
-    if (!info || typeof info !== 'object') return;
-    const title = typeof info.title === 'string' ? info.title.trim().slice(0, 500) : '';
-    const artist = typeof info.artist === 'string' ? info.artist.trim().slice(0, 500) : '';
-    const artworkUrl = typeof info.artworkUrl === 'string' && isAllowedMediaUrl(info.artworkUrl) ? info.artworkUrl : '';
-    const trackUrl = typeof info.trackUrl === 'string' && isTrustedSoundCloudUrl(info.trackUrl) ? info.trackUrl : '';
-    const duration = typeof info.duration === 'number' && Number.isFinite(info.duration) ? Math.max(0, Math.min(86400, info.duration)) : 0;
-    const currentTime = typeof info.currentTime === 'number' && Number.isFinite(info.currentTime) ? Math.max(0, Math.min(duration, info.currentTime)) : 0;
-    currentTrack = { ...info, title, artist, artworkUrl, trackUrl, duration, currentTime, isPlaying: info.isPlaying === true };
+  const unsubscribe = subscribePlayback(info => {
+    currentTrack = info.source === 'soundcloud' ? info : null;
     sendState();
     updatePresence();
   });
+  win.once('closed', unsubscribe);
 
   // Toggle handler
   ipcMain.handle(IPC_CHANNELS.DISCORD_TOGGLE, async (event, enabled: boolean) => {
-    if (event.sender !== win.webContents) throw new Error('Unauthorized IPC sender');
+    assertMainRenderer(event, win);
     if (enabled) {
       lastError = '';
       sendState();

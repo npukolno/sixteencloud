@@ -596,49 +596,6 @@ function getOverlayInitScript(): string {
         }
       };
 
-      // One snapshot for every surface that mirrors playback state (mini
-      // player, media session, integrations). Keeps selector churn in one place.
-      window.__scPlayerState = function() {
-        try {
-          var titleEl = document.querySelector('.playbackSoundBadge__titleLink');
-          var title = titleEl ? (titleEl.getAttribute('title') || titleEl.textContent || '').trim() : '';
-          title = title.replace(/^Current track:\\s*/i, '');
-          var artistEl = document.querySelector('.playbackSoundBadge__lightLink');
-          var artist = artistEl
-            ? (artistEl.getAttribute('title') || artistEl.textContent || '').trim()
-            : '';
-          var artEl = document.querySelector('.playbackSoundBadge__avatar .image__full, .playbackSoundBadge__avatar span[style*="background-image"]');
-          var artworkUrl = '';
-          if (artEl) {
-            var style = artEl.getAttribute('style') || '';
-            var match = style.match(/url\\("?([^"\\)]+)"?\\)/);
-            if (match) artworkUrl = match[1];
-          }
-          var playControl = document.querySelector('.playControl');
-          var isPlaying = playControl ? playControl.classList.contains('playing') : false;
-          var progress = document.querySelector('.playbackTimeline__progressWrapper');
-          var position = progress ? parseFloat(progress.getAttribute('aria-valuenow')) : 0;
-          var duration = progress ? parseFloat(progress.getAttribute('aria-valuemax')) : 0;
-          var volumeEl = document.querySelector('.volume__sliderWrapper');
-          var volume = volumeEl ? parseFloat(volumeEl.getAttribute('aria-valuenow')) : 1;
-          if (!isFinite(position) || position < 0) position = 0;
-          if (!isFinite(duration) || duration < 0) duration = 0;
-          if (!isFinite(volume)) volume = 1;
-          return {
-            title: title,
-            artist: artist,
-            artworkUrl: artworkUrl,
-            isPlaying: isPlaying,
-            position: position,
-            duration: duration,
-            volume: Math.max(0, Math.min(1, volume)),
-            trackUrl: titleEl ? (titleEl.href || '') : ''
-          };
-        } catch (e) {
-          return null;
-        }
-      };
-
       // Akar Icons (MIT), used for all dynamic controls as well as navigation.
       window.__scIcon = function(name) {
         var paths = {

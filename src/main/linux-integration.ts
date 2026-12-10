@@ -1,15 +1,15 @@
-import { app, BrowserWindow, ipcMain, Notification, nativeImage, net } from 'electron';
-import type { IpcMainEvent, NativeImage } from 'electron';
+import { app, BrowserWindow, Notification, nativeImage, net } from 'electron';
+import type { NativeImage } from 'electron';
 import { createHash } from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { APP_NAME, IPC_CHANNELS } from '../shared/constants';
+import { APP_NAME } from '../shared/constants';
 import { TrackInfo } from '../shared/types';
 import { logInfo, logWarn } from './logger';
 import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../shared/security';
-import { clickScript, pauseScript, playScript } from '../shared/sc-selectors';
+import { dispatchPlayback, subscribePlayback } from './playback';
 import { readResponseBuffer, getStore } from './ipc';
 
 type MprisPlaybackStatus = 'Playing' | 'Paused' | 'Stopped';
@@ -42,7 +42,7 @@ interface ArtworkAsset {
 }
 
 let mprisPlayer: MprisPlayer | null = null;
-let trackInfoListener: ((event: IpcMainEvent, info: TrackInfo) => void) | null = null;
+let trackInfoListener: (() => void) | null = null;
 let currentTrack: TrackInfo | null = null;
 let lastTrackKey: string | null = null;
 let hasSeenFirstTrack = false;
@@ -163,14 +163,6 @@ function buildMprisMetadata(info: TrackInfo, artworkUri: string): Record<string,
     metadata['mpris:length'] = Math.round(info.duration * 1_000_000);
   }
   return metadata;
-}
-
-function executePlayerScript(win: BrowserWindow, script: string, action: string): void {
-  if (win.isDestroyed()) return;
-  win.webContents.executeJavaScript(script).catch((err: unknown) => {
-    const message = err instanceof Error ? err.message : String(err);
-    logWarn(`[Linux] Failed to execute action "${action}": ${message}`);
-  });
 }
 
 function getDesktopExecLine(): string {
@@ -457,36 +449,12 @@ function setupMpris(win: BrowserWindow): void {
   });
   mprisPlayer.on('quit', () => app.quit());
 
-  mprisPlayer.on('playpause', () => {
-    executePlayerScript(win, clickScript('PLAY'), 'playpause');
-  });
-  mprisPlayer.on('play', () => {
-    executePlayerScript(
-      win,
-      playScript(),
-      'play'
-    );
-  });
-  mprisPlayer.on('pause', () => {
-    executePlayerScript(
-      win,
-      pauseScript(),
-      'pause'
-    );
-  });
-  mprisPlayer.on('stop', () => {
-    executePlayerScript(
-      win,
-      pauseScript(),
-      'stop'
-    );
-  });
-  mprisPlayer.on('next', () => {
-    executePlayerScript(win, clickScript('NEXT'), 'next');
-  });
-  mprisPlayer.on('previous', () => {
-    executePlayerScript(win, clickScript('PREV'), 'previous');
-  });
+  mprisPlayer.on('playpause', () => dispatchPlayback(win, 'play-pause'));
+  mprisPlayer.on('play', () => dispatchPlayback(win, 'play'));
+  mprisPlayer.on('pause', () => dispatchPlayback(win, 'pause'));
+  mprisPlayer.on('stop', () => dispatchPlayback(win, 'pause'));
+  mprisPlayer.on('next', () => dispatchPlayback(win, 'next'));
+  mprisPlayer.on('previous', () => dispatchPlayback(win, 'prev'));
 
   logInfo('[Linux] MPRIS service is active on D-Bus: org.mpris.MediaPlayer2.sixteencloud');
 }
@@ -706,17 +674,15 @@ export function setupLinuxDesktopIntegration(win: BrowserWindow): void {
 
   setupMpris(win);
 
-  trackInfoListener = (event, rawInfo) => {
-    if (event.sender !== win.webContents) return;
+  trackInfoListener = subscribePlayback(rawInfo => {
     const sequence = ++trackUpdateSequence;
     void handleTrackInfoUpdate(win, rawInfo, sequence);
-  };
-  ipcMain.on(IPC_CHANNELS.TRACK_INFO, trackInfoListener);
+  });
 }
 
 export function destroyLinuxDesktopIntegration(): void {
   if (trackInfoListener) {
-    ipcMain.removeListener(IPC_CHANNELS.TRACK_INFO, trackInfoListener);
+    trackInfoListener();
     trackInfoListener = null;
   }
   if (mprisPlayer) {

@@ -1,6 +1,6 @@
-import { BrowserWindow, ipcMain, nativeImage, type IpcMainEvent, type NativeImage } from 'electron';
+import { BrowserWindow, nativeImage, type NativeImage } from 'electron';
 import path from 'path';
-import { IPC_CHANNELS } from '../shared/constants';
+import { subscribePlayback } from './playback';
 import { t } from '../shared/i18n';
 import { logInfo, logWarn } from './logger';
 import { TaskbarController, toSnapshot, type TaskbarActions, type TaskbarIcons } from './taskbar-controller';
@@ -30,17 +30,13 @@ export function setupWindowsTaskbar(win: BrowserWindow, actions: TaskbarActions)
 
   const controller = new TaskbarController<NativeImage>(win, icons, actions, key => t(key));
 
-  const onTrackInfo = (event: IpcMainEvent, info: unknown) => {
-    if (win.isDestroyed() || event.sender !== win.webContents) return;
-    controller.update(toSnapshot(info));
-  };
-  ipcMain.on(IPC_CHANNELS.TRACK_INFO, onTrackInfo);
+  const off = subscribePlayback(info => { if (!win.isDestroyed()) controller.update(toSnapshot(info)); });
 
   win.on('show', () => controller.refreshButtons());
   const timer = setInterval(() => controller.tick(), 1000);
   win.on('closed', () => {
     clearInterval(timer);
-    ipcMain.removeListener(IPC_CHANNELS.TRACK_INFO, onTrackInfo);
+    off();
   });
 
   controller.refreshButtons();
