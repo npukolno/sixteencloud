@@ -1,4 +1,5 @@
 import type { VisualizerType } from './constants';
+import type { NetworkSettings } from './network';
 
 export interface TrackInfo {
   title: string;
@@ -93,6 +94,7 @@ export interface StoreSchema {
     proxyUrl: string;
     spoofCountry: string;
   };
+  network: NetworkSettings;
   discordRp: {
     enabled: boolean;
     showArtist: boolean;

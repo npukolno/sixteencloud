@@ -78,6 +78,8 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 - **Toasts and ambient glow** — short in-app confirmations and a soft glow from the cover colours above the player bar.
 - **Bookmarks sidebar** — saved tracks, sets and profiles with covers, pins, folders, drag to reorder and timecode bookmarks for long mixes.
 - **Themes & accents** — accent color, dark/light, custom CSS.
+- **Anti-block without a VPN** — an optional local proxy splits the TLS ClientHello of SoundCloud connections (TLS record split and/or TCP split) so DPI filters that read the server name do not match them. A connection check compares direct access with the anti-block route, and the offline screen offers to turn it on when SoundCloud does not load.
+- **Secure DNS** — DNS over HTTPS in automatic or strict mode with Cloudflare, Google, Quad9, AdGuard or a custom server; the other providers act as fallbacks.
 - **Geo-unblock** — optional proxy routing for region-locked catalogs.
 - **History** — locally stored listening history with search.
 - **Settings backup** — export or import the whole profile (themes, custom CSS, EQ presets, bookmarks, keybinds, adblock rules) as one JSON file. Tokens are never included.

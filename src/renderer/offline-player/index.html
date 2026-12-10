@@ -25,7 +25,7 @@
     .pin[aria-pressed="true"] { color: var(--accent); }
     #connection { font-size: 14px; color: var(--muted); }
     #connection p { margin: 0 0 8px; }
-    #reconnect { min-height: 40px; padding: 6px 12px; border: 1px solid var(--outline); border-radius: 7px; background: var(--button); }
+    #reconnect, #antidpi { min-height: 40px; padding: 6px 12px; border: 1px solid var(--outline); border-radius: 7px; background: var(--button); }
     main { overflow: auto; }
     #tracks { margin: 0; padding: 0; list-style: none; }
     button { font: inherit; color: inherit; cursor: pointer; }
@@ -49,7 +49,7 @@
 <body>
   <header>
     <h1 id="heading">Offline library</h1>
-    <section id="connection" hidden><p id="connection-note" role="status"></p><button id="reconnect" type="button">Retry connection</button></section>
+    <section id="connection" hidden><p id="connection-note" role="status"></p><button id="reconnect" type="button">Retry connection</button><button id="antidpi" type="button" hidden>Turn on anti-block and retry</button></section>
     <input type="search" id="search" aria-label="Search saved tracks" placeholder="Search saved tracks">
   </header>
   <main><p id="empty" hidden></p><ul id="tracks"></ul></main>

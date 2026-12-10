@@ -10,6 +10,7 @@ import { getStore } from './ipc/store';
 import { logWarn } from './logger';
 import { getCachedTracks, offlineMedia, offlineMediaId, setOfflinePinned } from './offline-cache';
 import { attachOfflinePlayback } from './playback';
+import { enableAntiDpi, isAntiDpiEnabled } from './network';
 
 const SCHEME = 'sixteencloud-offline';
 const ORIGIN = `${SCHEME}://library`;
@@ -17,7 +18,7 @@ const PAGE = `${ORIGIN}/index.html`;
 const PARTITION = 'sixteencloud-offline-player';
 const STRINGS = ['offline.title', 'offline.no_cached', 'offline.previous', 'offline.next', 'offline.play_error', 'offline.play_prompt',
   'offline.search', 'offline.no_results', 'offline.pin', 'offline.unpin', 'offline.pinned', 'offline.network_unavailable',
-  'offline.reconnect', 'offline.reconnecting', 'offline.reconnect_failed'] as const;
+  'offline.reconnect', 'offline.reconnecting', 'offline.reconnect_failed', 'offline.enable_antidpi'] as const;
 let player: BrowserWindow | null = null;
 let protocolReady = false;
 
@@ -64,7 +65,7 @@ function setupPlayerProtocol(): void {
       const tracks = getCachedTracks().map(track => ({
         id: offlineMediaId(track.trackId), title: track.title, artist: track.artist, pinned: !!track.pinned,
       })).reverse().sort((a, b) => Number(b.pinned) - Number(a.pinned));
-      return Response.json({ tracks, language: getLanguage(), light: getStore()?.get('themes.active') === 'light',
+      return Response.json({ tracks, language: getLanguage(), light: getStore()?.get('themes.active') === 'light', antiDpi: isAntiDpiEnabled(),
         strings: getScriptTranslations([...STRINGS]) }, { headers: { 'Cache-Control': 'no-store' } });
     }
     if (url.pathname.startsWith('/audio/')) return serveMedia(request, url.pathname.slice('/audio/'.length));
@@ -113,8 +114,7 @@ export function setupOfflinePlayer(mainWindow: BrowserWindow): (disconnected?: b
     assertOffline(event);
     return typeof id === 'string' && /^[a-f0-9]{64}$/.test(id) && typeof pinned === 'boolean' && setOfflinePinned(id, pinned);
   });
-  ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_RETRY, async (event) => {
-    assertOffline(event);
+  async function reconnect(): Promise<boolean> {
     if (mainWindow.isDestroyed()) return false;
     try {
       await mainWindow.loadURL(SOUNDCLOUD_URL);
@@ -122,6 +122,15 @@ export function setupOfflinePlayer(mainWindow: BrowserWindow): (disconnected?: b
       mainWindow.focus();
       return true;
     } catch { return false; }
+  }
+  ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_RETRY, async (event) => {
+    assertOffline(event);
+    return reconnect();
+  });
+  ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_ANTIDPI, async (event) => {
+    assertOffline(event);
+    await enableAntiDpi();
+    return reconnect();
   });
   ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_OPEN, (event, trackId: unknown) => {
     assertMainRenderer(event, mainWindow);

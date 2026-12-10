@@ -5,6 +5,7 @@ import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { clickScript } from '../../shared/sc-selectors';
 import { getCoverPalette } from '../cover-palette';
 import { checkForUpdatesManual } from '../updater';
+import { applyNetworkSettings } from '../network';
 import { assertMainRenderer } from './guard';
 import { eFetch } from './net';
 import { getStore, setSecret } from './store';
@@ -89,7 +90,7 @@ export function setupAppIPC(mainWindow: BrowserWindow): void {
     if (typeof country !== 'string' || !/^[A-Za-z]{2}$/.test(country)) throw new Error('Invalid country');
     store.set('geoBypass.proxyUrl', proxyUrl);
     store.set('geoBypass.spoofCountry', country);
-    await session.defaultSession.setProxy({ proxyRules: proxyUrl || '' });
+    await applyNetworkSettings();
   });
 
   ipcMain.handle(IPC_CHANNELS.GEO_TEST_PROXY, async (event, proxyUrl: string) => {
