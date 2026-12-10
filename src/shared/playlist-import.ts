@@ -48,7 +48,7 @@ export function parseCsv(text: string): string[][] {
   return rows;
 }
 
-const TITLE_HEADERS = ['track name', 'track title', 'title', 'track', 'name', 'song', 'song name', 'трек', 'название', 'песня'];
+const TITLE_HEADERS = ['track name', 'track title', 'song title', 'title', 'track', 'name', 'song', 'song name', 'трек', 'название', 'песня'];
 const ARTIST_HEADERS = ['artist name(s)', 'artist names', 'artist name', 'artists', 'artist', 'исполнитель', 'исполнители', 'артист'];
 const DURATION_HEADERS = ['duration (ms)', 'duration_ms', 'duration', 'length', 'time', 'длительность'];
 
