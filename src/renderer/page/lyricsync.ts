@@ -41,7 +41,7 @@ const STR: Record<'ru' | 'en', Record<string, string>> = {
     segment: 'Отрезок для анализа · до 15 мин', segment_start: 'Начало, с', segment_duration: 'Длина, с',
     segment_limit: 'Тайминги сохраняют позицию в исходном треке.',
     segment_invalid: 'Укажите начало в пределах суток и длину от 5 до 900 секунд.',
-    acoustics_cached: 'Анализ аудио взят из кэша',
+    acoustics_cached: 'Анализ аудио взят из кеша',
     timing_edit: 'Тайминги', timing_export: 'Сохранить .lrc', timing_exported: 'Файл LRC сохранён',
     timing_line: 'Строка', timing_seconds: 'Начало, с', timing_preview: 'Прослушать',
     timing_file: 'Выбрать аудио', timing_save: 'Сохранить тайминги', timing_close: 'Закрыть',
