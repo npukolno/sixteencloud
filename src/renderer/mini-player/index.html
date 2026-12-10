@@ -14,20 +14,25 @@
   --sc-accent:#ff5500;--sc-accent-hover:#ff6a1f;--sc-accent-foreground:#fff;
 }
 *{margin:0;padding:0;box-sizing:border-box}
-html,body{width:100%;height:100%;background:var(--sc-bg);overflow:hidden}
+html,body{width:100%;height:100%;background:transparent;overflow:hidden}
 body{font-family:'Google Sans','Google Sans Text',-apple-system,'Segoe UI',Inter,sans-serif;color:var(--sc-text);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;user-select:none}
-.card{position:relative;isolation:isolate;display:flex;flex-direction:column;width:100%;height:100%;background:var(--sc-bg);overflow:hidden}
+.card{position:relative;isolation:isolate;display:flex;flex-direction:column;width:100%;height:100%;background:var(--sc-bg);overflow:hidden;border-radius:16px;border:1px solid var(--sc-border)}
+/* Linux windows are opaque, so the rounded card would show square corners behind it. */
+.linux .card{border-radius:0;border:0}
 /* Blurred cover tint behind the card. */
 .bg-art{position:absolute;inset:-40px;z-index:-1;background-size:cover;background-position:center;filter:blur(34px) saturate(1.4);opacity:0;transform:scale(1.1);transition:opacity .5s ease}
 .card.has-art .bg-art{opacity:.32}
 .card::after{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,transparent 0%,var(--sc-bg) 115%);pointer-events:none}
-.header{position:relative;height:30px;flex-shrink:0;display:flex;align-items:center;padding-left:14px;border-bottom:1px solid var(--sc-border);-webkit-app-region:drag}
-.header-title{flex:1;font-size:11px;font-weight:500;letter-spacing:.2px;color:var(--sc-text-muted);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.win{display:flex;height:100%;-webkit-app-region:no-drag}
-.win button{width:36px;height:100%;display:flex;align-items:center;justify-content:center;color:var(--sc-text-muted);transition:background .12s,color .12s}
-.win button:hover{background:var(--sc-surface-raised);color:var(--sc-text)}
-.win button.close:hover{background:#e81123;color:#fff}
-.win svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.header{position:relative;height:32px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--sc-border);-webkit-app-region:drag}
+.header-title{flex:1;text-align:right;font-size:11px;font-weight:500;letter-spacing:.2px;color:var(--sc-text-muted);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* macOS-style window dots, the same as the overlay windows. */
+.win{display:flex;gap:8px;align-items:center;-webkit-app-region:no-drag}
+.win button{width:12px;height:12px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:rgba(0,0,0,.6);transition:filter .12s}
+.win button.close{background:#ff5f57}
+.win button.hide{background:#febc2e}
+.win button.open{background:#28c840}
+.win button:hover{filter:brightness(1.08)}
+.win svg{display:none}
 .content{display:flex;flex-direction:column;flex:1;min-height:0;padding:10px 12px 10px 14px}
 .top{display:flex;align-items:center;gap:12px;flex:1;min-height:0}
 .art{position:relative;width:56px;height:56px;border-radius:8px;overflow:hidden;flex-shrink:0;background:var(--sc-surface-raised);cursor:pointer;-webkit-app-region:no-drag;box-shadow:0 4px 14px rgba(0,0,0,.35)}
@@ -70,12 +75,12 @@ button:focus-visible{box-shadow:0 0 0 2px var(--sc-accent)}
 <div class="card" id="card">
   <div class="bg-art" id="bgArt" aria-hidden="true"></div>
   <div class="header">
-    <div class="header-title" id="headerTitle">Mini player</div>
     <div class="win">
-      <button id="btnOpen" aria-label="Open SixteenCloud"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="open"></svg></button>
-      <button id="btnHide" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="hide"></svg></button>
       <button id="btnClose" class="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="close"></svg></button>
+      <button id="btnHide" class="hide" aria-label="Hide"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="hide"></svg></button>
+      <button id="btnOpen" class="open" aria-label="Open SixteenCloud"><svg viewBox="0 0 24 24" aria-hidden="true" data-icon="open"></svg></button>
     </div>
+    <div class="header-title" id="headerTitle">Mini player</div>
   </div>
   <div class="content">
     <div class="top">

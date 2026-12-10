@@ -346,6 +346,7 @@ export const IPC_CHANNELS = {
   OFFLINE_PLAYER_COMMAND: 'offline:player-command',
   OFFLINE_PLAYER_PIN: 'offline:player-pin',
   OFFLINE_PLAYER_RETRY: 'offline:player-retry',
+  OFFLINE_PLAYER_WINDOW: 'offline:player-window',
   OFFLINE_PLAYER_ANTIDPI: 'offline:player-antidpi',
   MINI_PLAYER_TOGGLE: 'mini:toggle',
   MINI_PLAYER_UPDATE: 'mini:update',

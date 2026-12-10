@@ -98,10 +98,8 @@ function openOfflinePlayer(trackId?: string, disconnected = false): void {
     width: 540, height: 640, minWidth: 380, minHeight: 460, title: t('offline.title'),
     icon: path.join(__dirname, '../../assets/icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     backgroundColor: light ? '#f6f6f7' : '#101114', autoHideMenuBar: true,
-    // Our own dark title bar; the system keeps only its window buttons, drawn in our colours.
-    titleBarStyle: 'hidden',
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 14, y: 13 } }
-      : { titleBarOverlay: { color: light ? '#f6f6f7' : '#101114', symbolColor: light ? '#17181b' : '#a0a5af', height: 40 } }),
+    // Frameless, with the same window dots as the overlay windows (drawn by the page).
+    frame: false,
     webPreferences: { partition: PARTITION, preload: path.join(__dirname, '../preload/offline-preload.js'),
       sandbox: true, contextIsolation: true, nodeIntegration: false, autoplayPolicy: 'no-user-gesture-required' },
   });
@@ -134,6 +132,13 @@ export function setupOfflinePlayer(mainWindow: BrowserWindow): (disconnected?: b
   ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_RETRY, async (event) => {
     assertOffline(event);
     return reconnect();
+  });
+  ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_WINDOW, (event, action: unknown) => {
+    assertOffline(event);
+    if (!player) return;
+    if (action === 'close') player.close();
+    else if (action === 'minimize') player.minimize();
+    else if (action === 'maximize') { if (player.isMaximized()) player.unmaximize(); else player.maximize(); }
   });
   ipcMain.handle(IPC_CHANNELS.OFFLINE_PLAYER_ANTIDPI, async (event) => {
     assertOffline(event);

@@ -2676,3 +2676,72 @@ html.sc-power-saver .sc-ambient-layer {
 .sc-overlay-input + .sc-overlay-hint {
   margin-top: 8px;
 }
+
+/* ===== Icon buttons in rows ===== */
+/* [data-sc-icon] sizes inline glyphs to 1.1em; on a padded button that squeezed the icon to a dot. */
+.sc-overlay-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sc-overlay-btn-icon[data-sc-icon] {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  flex: none;
+}
+
+.sc-overlay-btn-icon .sc-akar-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.sc-overlay-btn-icon[data-sc-icon="play"] {
+  color: var(--sc-accent);
+}
+
+/* ===== Native range, progress and disclosure controls in the app's style ===== */
+#sc-overlay-container input[type="range"]:not(.sc-eq-slider):not(.sc-color-hue) {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+
+#sc-overlay-container input[type="range"]:not(.sc-eq-slider):not(.sc-color-hue)::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 4px;
+  background: var(--sc-border-strong);
+}
+
+#sc-overlay-container input[type="range"]:not(.sc-eq-slider):not(.sc-color-hue)::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: var(--sc-accent);
+  box-shadow: 0 0 0 4px rgba(var(--sc-accent-rgb), 0.18);
+}
+
+#sc-overlay-container progress {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--sc-border-strong);
+}
+
+#sc-overlay-container progress::-webkit-progress-bar { background: var(--sc-border-strong); }
+#sc-overlay-container progress::-webkit-progress-value { background: var(--sc-accent); border-radius: 4px; }
+
+#sc-overlay-container details > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--sc-text-muted);
+  padding: 6px 0;
+}
