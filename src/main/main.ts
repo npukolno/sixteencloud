@@ -23,10 +23,16 @@ import { findDeepLink, handleDeepLink, registerProtocolClient } from './deep-lin
 import { installPulseIdentityShim } from './pulse-shim';
 import { setupMiniPlayer, toggleMiniPlayer } from './mini-player';
 import { getTitlebarScript } from '../renderer/overlays/titlebar';
+import path from 'path';
+import { runPackageSmoke } from './package-smoke';
 
 let mainWindow: BrowserWindow | null = null;
 
-configureLinuxPaths();
+const smokeDir = process.env.SIXTEENCLOUD_PACKAGE_SMOKE_DIR;
+if (smokeDir) {
+  app.setPath('userData', path.join(smokeDir, 'profile'));
+  app.setPath('sessionData', path.join(smokeDir, 'profile'));
+} else configureLinuxPaths();
 
 // The volume mixer and MPRIS read the app identity from the PulseAudio client,
 // where Chromium hardcodes its own name and icon. Force ours; the desktop entry
@@ -48,9 +54,9 @@ app.commandLine.appendSwitch('enable-features', 'DnsOverHttps,GlobalShortcutsPor
 app.commandLine.appendSwitch('dns-over-https-mode', 'automatic');
 app.commandLine.appendSwitch('dns-over-https-server', 'https://1.1.1.1/dns-query');
 
-registerProtocolClient();
+if (!smokeDir) registerProtocolClient();
 registerOfflineScheme();
-installPulseIdentityShim();
+if (!smokeDir) installPulseIdentityShim();
 
 /** Everything injected into the SoundCloud page on each load, in order. */
 function injectPage(win: BrowserWindow, afterInject: () => void): void {
@@ -86,7 +92,7 @@ function focusMainWindow(): void {
 }
 
 // Single instance: a second launch focuses this one (and forwards deep links).
-if (!app.requestSingleInstanceLock()) {
+if (!smokeDir && !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', (_event, argv) => {
@@ -97,6 +103,10 @@ if (!app.requestSingleInstanceLock()) {
 }
 
 app.whenReady().then(() => {
+  if (smokeDir) {
+    void runPackageSmoke(smokeDir).catch(() => app.exit(1));
+    return;
+  }
   applyContentSecurityPolicy();
   initStore();
   migrateSettings();

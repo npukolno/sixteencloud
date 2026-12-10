@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import {
   DiscordIpcClient,
   discoverDiscordIpcPaths,
@@ -34,7 +35,9 @@ function readFrames(buffer, onFrame) {
 
 test('Discord IPC handshake, activity and clear work over a socket', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sc-rpc-'));
-  const socketPath = path.join(dir, 'discord-ipc-0');
+  const socketPath = process.platform === 'win32'
+    ? '\\\\.\\pipe\\sixteencloud-ipc-test-' + randomUUID()
+    : path.join(dir, 'discord-ipc-0');
   const requests = [];
   let handshakeClientId = '';
   let socket = null;
