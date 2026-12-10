@@ -26,7 +26,7 @@ export function getOfflineOverlayHTML(): string {
           <input type="range" id="sc-offline-maxsize" min="100" max="2000" step="100" value="500" style="width: 100%; margin-top: 6px; accent-color: var(--sc-accent);">
         </div>
         <div id="sc-offline-status" style="color: var(--sc-text-muted); font-size: 13px; margin-bottom: 12px;"></div>
-        <button class="sc-overlay-btn sc-overlay-btn-full" id="sc-offline-player">${t('offline.open_player')}</button>
+        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-offline-player">${t('offline.open_player')}</button>
       </div>
 
       <div class="sc-overlay-group" style="margin-top: 16px;">

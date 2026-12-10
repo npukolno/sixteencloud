@@ -2655,3 +2655,24 @@ html.sc-power-saver .sc-toast,
 html.sc-power-saver .sc-ambient-layer {
   transition: none !important;
 }
+
+/* ===== Stacked controls ===== */
+/* Full-width buttons, dropdowns and inputs that follow each other need air between them. */
+.sc-overlay-btn-full + .sc-overlay-btn-full,
+.sc-overlay-select + .sc-overlay-select,
+.sc-overlay-select + .sc-overlay-input,
+.sc-overlay-input + .sc-overlay-select {
+  margin-top: 10px;
+}
+
+.sc-overlay-select + .sc-overlay-label,
+.sc-overlay-input + .sc-overlay-label,
+.sc-overlay-hint + .sc-overlay-label,
+.sc-overlay-toggle + .sc-overlay-hint {
+  margin-top: 14px;
+}
+
+.sc-overlay-select + .sc-overlay-hint,
+.sc-overlay-input + .sc-overlay-hint {
+  margin-top: 8px;
+}
