@@ -306,6 +306,7 @@ export function getLyricsOverlayScript(): string {
         // switching tracks can never leave the panel stuck on the old one.
         if (!title || key === lastTrack) return;
         lastTrack = key;
+        if (fetchSeq) api.lyricsCancelFetch('current-' + fetchSeq).catch(function() {});
         var seq = ++fetchSeq;
 
         dot.className = 'sc-overlay-status-dot yellow';
@@ -328,7 +329,7 @@ export function getLyricsOverlayScript(): string {
           offsetMs = (pref && pref.offset) || 0;
           updateOffsetLabel();
           if (pref && pref.choice && pref.choice.lyrics) { applyResult(pref.choice); return; }
-          return api.lyricsFetch(artist, title, dur).then(function(result) {
+          return api.lyricsFetch(artist, title, dur, 'current-' + seq).then(function(result) {
             if (seq !== fetchSeq) return;
             applyResult(result);
           });
