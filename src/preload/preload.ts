@@ -64,7 +64,7 @@ const api = {
   importCancel: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CANCEL),
   importCreate: (name: string, ids: number[], sharing: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_CREATE, name, ids, sharing),
   importAccounts: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_ACCOUNTS),
-  importAccountOpen: (id: string, target: string): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_ACCOUNT_OPEN, id, target),
+  importAccountOpen: (id: string, target: string): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_ACCOUNT_OPEN, id, target),
   importAccountLogout: (id: string): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.IMPORT_ACCOUNT_LOGOUT, id),
   onImportAccountsChanged: (callback: () => void): Unsubscribe => subscribe<void>(IPC_CHANNELS.IMPORT_ACCOUNTS_CHANGED, callback),
   onImportReading: (callback: (found: number) => void): Unsubscribe => subscribe<number>(IPC_CHANNELS.IMPORT_READING, callback),

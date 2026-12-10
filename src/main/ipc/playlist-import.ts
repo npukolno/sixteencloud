@@ -14,6 +14,7 @@ import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { IMPORT_SERVICES, importService } from '../../shared/import-services';
 import { logInfo, logWarn } from '../logger';
 import { routeLikeMain } from '../network';
+import { googleConfigured, googleConnected, googleLikes, googlePlaylists, googleSignIn, googleSignOut } from '../google-oauth';
 import { assertMainRenderer, safeSend } from './guard';
 import { eFetch, fetchWithTimeout, readResponseBuffer } from './net';
 import { authHeaders, getClientId, scApiFetch, storedOAuthToken, withClientId } from './soundcloud-api';
@@ -468,7 +469,8 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
     const cookies = session.fromPartition(IMPORT_PARTITION).cookies;
     return Promise.all(IMPORT_SERVICES.map(async service => ({
       id: service.id,
-      connected: service.session ? (await cookies.get(service.session).catch(() => [])).length > 0 : null,
+      connected: service.id === 'youtube' && googleConfigured() ? googleConnected()
+        : service.session ? (await cookies.get(service.session).catch(() => [])).length > 0 : null,
     })));
   });
 
@@ -476,6 +478,18 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
     assertMainRenderer(event, mainWindow);
     const service = importService(id);
     if (!service) return false;
+    // YouTube: Google blocks sign-in in app windows, so it goes through the system browser and the YouTube API.
+    if (service.id === 'youtube' && googleConfigured()) {
+      try {
+        if (target === 'likes' || target === 'playlists') {
+          const playlists = target === 'likes' ? await googleLikes() : await googlePlaylists();
+          return playlists.length ? { service: 'youtube', playlists } : { error: 'No tracks', code: 'no-tracks' };
+        }
+        await googleSignIn();
+        notifyAccounts();
+        return { signedIn: true };
+      } catch (error) { return errorResult(error); }
+    }
     await showImportWindow(target === 'likes' ? service.likesUrl : target === 'playlists' ? service.playlistsUrl : service.loginUrl);
     return true;
   });
@@ -484,6 +498,7 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
     assertMainRenderer(event, mainWindow);
     const service = importService(id);
     if (!service) return;
+    if (service.id === 'youtube') googleSignOut();
     const ses = session.fromPartition(IMPORT_PARTITION);
     const origins = new Set([service.loginUrl, service.likesUrl, service.session?.url].filter((u): u is string => !!u).map(u => new URL(u).origin));
     const domains = new Set([...origins].map(o => new URL(o).hostname.split('.').slice(-2).join('.')));
