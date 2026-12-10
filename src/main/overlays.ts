@@ -44,6 +44,28 @@ const lazyPanels = new Map([
 ]);
 let overlayCSS: string | undefined;
 
+/** Our mark instead of SoundCloud's cloud in the page header (an image-replaced link). */
+function headerLogoCSS(): string {
+  try {
+    const svg = fs.readFileSync(path.join(__dirname, '../../assets/logo-mark.svg'), 'utf8').replace(/currentColor/g, '#fff');
+    const url = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    return `
+.header__logoLink, .header__logo a {
+  background-image: url("${url}") !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+  background-size: auto 26px !important;
+}
+/* The narrow-window variant is a small square: fit the whole mark inside it. */
+.header__logoLink-iconOnly { background-position: center !important; background-size: contain !important; }
+.header__logoLink > div, .header__logoLink svg { visibility: hidden !important; }
+`;
+  } catch (err) {
+    logWarn('Could not read the logo for the header:', String(err));
+    return '';
+  }
+}
+
 export function setupOverlayIPC(win: BrowserWindow): void {
   ipcMain.handle(IPC_CHANNELS.OVERLAY_LOAD_PANEL, async (event, id: unknown) => {
     assertMainRenderer(event, win);
@@ -77,7 +99,7 @@ export function injectOverlaySystem(win: BrowserWindow): void {
   overlayCSS ??= ['overlay.css', 'fonts.css'].map(name => {
     try { return fs.readFileSync(path.join(__dirname, '../../assets', name), 'utf8'); }
     catch (err) { logWarn('Could not read overlay stylesheet:', name, String(err)); return ''; }
-  }).join('\n');
+  }).join('\n') + headerLogoCSS();
   void win.webContents.insertCSS(overlayCSS).catch(err => logWarn('Could not inject overlay CSS:', String(err)));
 
   // Inject ad-block CSS
