@@ -225,7 +225,9 @@ const COLLECT_SCRIPT = `(async function(scroll) {
       add(text(row.querySelector('[data-testid="internal-track-link"]')), artistsIn(row), rowClock(row));
     });
     document.querySelectorAll(TRACK_LINKS).forEach(function(link) {
-      var row = link.closest('[role="row"], li, [data-testid*="row" i], [class*="row" i], [class*="item" i]') || (link.parentElement && link.parentElement.parentElement);
+      // The row is the closest ancestor that also holds the artist links.
+      var row = link.parentElement;
+      for (var depth = 0; row && depth < 7 && !row.querySelector('a[href*="/artist/"], a[href*="/artists/"]'); depth++) row = row.parentElement;
       if (!row || row.querySelectorAll(TRACK_LINKS).length > 2) return;
       var artist = artistsIn(row);
       if (artist) add(text(link), artist, rowClock(row));
