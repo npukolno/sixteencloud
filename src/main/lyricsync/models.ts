@@ -75,34 +75,69 @@ async function verify(file: string, f: PackFile): Promise<boolean> {
   return true;
 }
 
-/** Minimal streaming tar reader over a .tgz: writes entries accepted by include() under destDir. */
-export async function extractTgz(file: string, f: NonNullable<PackFile['extract']>, destDir: string): Promise<number> {
+/** Read a tar stream in bounded chunks and write only the requested entries. */
+export async function extractTgz(file: string, f: NonNullable<PackFile['extract']>, destDir: string, signal?: AbortSignal): Promise<number> {
   const into = path.join(destDir, f.into);
-  const data = zlib.gunzipSync(fs.readFileSync(file));
-  let off = 0, count = 0, longName: string | null = null, paxPath: string | null = null;
+  signal?.throwIfAborted();
+  const source = fs.createReadStream(file, { signal });
+  const gunzip = zlib.createGunzip();
+  source.on('error', error => gunzip.destroy(error)).pipe(gunzip);
+  const iterator = gunzip[Symbol.asyncIterator]();
+  let pending: Buffer = Buffer.alloc(0);
+  async function read(size: number, consume?: (piece: Buffer) => Promise<unknown>): Promise<void> {
+    while (size > 0) {
+      signal?.throwIfAborted();
+      if (!pending.length) {
+        const next = await iterator.next();
+        if (next.done) throw new PackError('extract', 'unexpected end of tar archive');
+        pending = next.value;
+      }
+      const amount = Math.min(size, pending.length);
+      if (consume) await consume(pending.subarray(0, amount));
+      pending = pending.subarray(amount);
+      size -= amount;
+    }
+  }
+  async function readBytes(size: number): Promise<Buffer> {
+    const out = Buffer.alloc(size);
+    let offset = 0;
+    await read(size, async piece => { offset += piece.copy(out, offset); });
+    return out;
+  }
+  let count = 0, longName: string | null = null, paxPath: string | null = null;
   const str = (b: Buffer) => b.toString('utf8').replace(/\0.*$/s, '');
-  while (off + 512 <= data.length) {
-    const h = data.subarray(off, off + 512);
-    if (h.every((x) => x === 0)) break;
-    const size = parseInt(str(h.subarray(124, 136)).trim() || '0', 8);
-    const type = String.fromCharCode(h[156] || 48);
-    const prefix = str(h.subarray(345, 500));
-    let name = longName ?? paxPath ?? ((prefix ? prefix + '/' : '') + str(h.subarray(0, 100)));
-    const body = data.subarray(off + 512, off + 512 + size);
-    off += 512 + Math.ceil(size / 512) * 512;
-    if (type === 'L') { longName = str(body); continue; }
-    if (type === 'x') { const m = /\d+ path=([^\n]*)\n/.exec(body.toString('utf8')); paxPath = m ? m[1] : null; continue; }
-    if (type === 'g') continue;
-    longName = null; paxPath = null;
-    if (type !== '0' && type !== '\0' && type !== '7') continue;
-    if (!name.startsWith(f.strip)) continue;
-    name = name.slice(f.strip.length);
-    if (!f.include(name)) continue;
-    const out = path.resolve(into, name);
-    if (!out.startsWith(path.resolve(into) + path.sep)) throw new PackError('extract', `unsafe path in archive: ${name}`);
-    fs.mkdirSync(path.dirname(out), { recursive: true });
-    fs.writeFileSync(out, body);
-    count++;
+  try {
+    for (;;) {
+      const h = await readBytes(512);
+      if (h.every(x => x === 0)) break;
+      const sizeField = str(h.subarray(124, 136)).trim();
+      const size = /^[0-7]*$/.test(sizeField) ? Number.parseInt(sizeField || '0', 8) : NaN;
+      if (!Number.isSafeInteger(size)) throw new PackError('extract', 'invalid tar entry size');
+      const type = String.fromCharCode(h[156] || 48);
+      if (type === 'L' || type === 'x') {
+        if (size > 1024 * 1024) throw new PackError('extract', 'oversize tar metadata');
+        const body = await readBytes(size);
+        if (type === 'L') longName = str(body);
+        else paxPath = /\d+ path=([^\n]*)\n/.exec(body.toString('utf8'))?.[1] ?? null;
+      } else {
+        const prefix = str(h.subarray(345, 500));
+        const name = longName ?? paxPath ?? ((prefix ? prefix + '/' : '') + str(h.subarray(0, 100)));
+        if (type !== 'g') { longName = null; paxPath = null; }
+        const entry = name.startsWith(f.strip) ? name.slice(f.strip.length) : '';
+        if ((type === '0' || type === '7') && entry && f.include(entry)) {
+          const out = path.resolve(into, entry);
+          if (!out.startsWith(path.resolve(into) + path.sep)) throw new PackError('extract', `unsafe path in archive: ${entry}`);
+          await fs.promises.mkdir(path.dirname(out), { recursive: true });
+          const fd = await fs.promises.open(out, 'w');
+          try { await read(size, piece => fd.writeFile(piece)); } finally { await fd.close(); }
+          count++;
+        } else await read(size);
+      }
+      await read((512 - size % 512) % 512);
+    }
+  } finally {
+    source.destroy();
+    gunzip.destroy();
   }
   if (!count) throw new PackError('extract', `nothing extracted from ${path.basename(file)}`);
   return count;
@@ -139,18 +174,18 @@ async function downloadOne(fetchFn: FetchFn, f: PackFile, dest: string, signal: 
       if (have && resp.status !== 206) { have = 0; }                  // server ignored Range: start over
       let cur = have;
       onBytes(cur);
-      const fd = fs.openSync(part, have ? 'a' : 'w');
+      const fd = await fs.promises.open(part, have ? 'a' : 'w');
       try {
         const reader = resp.body!.getReader();
         for (;;) {
           arm();
           const { done, value } = await reader.read();
           if (done) break;
-          try { fs.writeSync(fd, value); } catch (e: any) { throw new PackError('disk', e?.code === 'ENOSPC' ? 'disk full' : String(e?.message || e)); }
+          try { await fd.writeFile(value); } catch (e: any) { throw new PackError('disk', e?.code === 'ENOSPC' ? 'disk full' : String(e?.message || e)); }
           cur += value.length;
           onBytes(cur);
         }
-      } finally { fs.closeSync(fd); }
+      } finally { await fd.close(); }
       const got = fs.statSync(part).size;
       if (f.size && got !== f.size) throw new Error(`incomplete: ${got} of ${f.size} bytes`);
       if (!(await verify(part, f))) { fs.rmSync(part, { force: true }); throw new PackError('hash', `checksum mismatch: ${path.basename(dest)}`); }
@@ -191,7 +226,7 @@ export async function installPack(base: string, pack: Pack, fetchFn: FetchFn, si
       onProgress({ pack: pack.id, done: Math.min(done, total), total, file: f.path, speed });
     });
     if (f.extract) {
-      try { await extractTgz(dest, f.extract, dir); } finally { fs.rmSync(dest, { force: true }); }
+      try { await extractTgz(dest, f.extract, dir, signal); } finally { await fs.promises.rm(dest, { force: true }); }
     }
     done = fileStart + f.size;
   }

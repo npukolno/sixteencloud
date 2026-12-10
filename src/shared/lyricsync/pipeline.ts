@@ -6,7 +6,7 @@ import { alignWords, FRAME_S, type LogProbs, type Window } from './ctc';
 import { seqRatio } from './difflib';
 import { percentile, voicedMask } from './dsp';
 import { repeatAnchors, pyRound, type Feats } from './repeats';
-import { isAdlib, isVocalise, LAT, latToCyr, toTokens, type Vocab } from './text';
+import { isAdlib, isVocalise, toTokens, type Vocab } from './text';
 
 export const LEAD_S = 0.15;
 const MAX_EXTEND_S = 1.5;
@@ -67,12 +67,8 @@ function lineMatch(greedy: Int32Array, inv: Map<number, string>, spec: Vocab, ws
     prev = tok;
   }
   heard = heard.split('|').join(' ').trim().toLowerCase();
-  let want = ws.map((w) => w.w).join(' ').toLowerCase();
-  const keep = new Set(Object.keys(spec.vocab).filter((c) => [...c].length === 1).map((c) => c.toLowerCase()));
-  want = [...want].map((c) => keep.has(c) ? c : (/[\p{L}\p{N}]/u.test(c) || '-,.!?—\'"()'.includes(c) ? '' : ' ')).join('');
-  if ((spec.lang === 'ru' || spec.lang === 'uk') && LAT.test(want)) want = latToCyr(want);
-  const w = want.trim();
-  return w ? r3(seqRatio(heard, w)) : 0;
+  const want = ws.map(({ w }) => toTokens(w, spec).map((id) => inv.get(id) ?? '').join('')).filter(Boolean).join(' ').toLowerCase();
+  return want ? r3(seqRatio(heard, want)) : 0;
 }
 
 export function recognition(lines: Array<{ text: string; match: number }>): Recognition {
@@ -516,12 +512,12 @@ export function alignLyrics(inp: AlignInput, drop = true): AlignResult {
 // ---- LRC -------------------------------------------------------------------------
 
 function ts(sec: number): string {
-  sec = Math.max(0, sec);
-  const m = Math.floor(sec / 60), s = sec - m * 60;
-  return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`;
+  const value = Math.round(Math.max(0, sec) * 100);
+  const m = Math.floor(value / 6000);
+  return `${String(m).padStart(2, '0')}:${((value % 6000) / 100).toFixed(2).padStart(5, '0')}`;
 }
 
-export function toLrc(res: AlignResult, opts: { title?: string; artist?: string; enhanced?: boolean; instrumental?: boolean; tag?: string } = {}): string {
+export function toLrc(res: Pick<AlignResult, 'gaps'> & { meta: { duration: number }; lines: Array<Pick<OutLine, 'start' | 'text'> & { words: Array<{ start: number; w: string }> }> }, opts: { title?: string; artist?: string; enhanced?: boolean; instrumental?: boolean; tag?: string } = {}): string {
   const out: string[] = [];
   if (opts.artist) out.push(`[ar:${opts.artist}]`);
   if (opts.title) out.push(`[ti:${opts.title}]`);

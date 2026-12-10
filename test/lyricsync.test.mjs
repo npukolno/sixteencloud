@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
-import { parseLyrics, detectLang, toTokens, isAdlib, isVocalise, latToCyr, suspiciousLines } from '../dist/shared/lyricsync/text.js';
+import { parseLyrics, detectLang, modelsForLyrics, toTokens, isAdlib, isVocalise, latToCyr, suspiciousLines } from '../dist/shared/lyricsync/text.js';
+import { bilingualEmissions } from '../dist/shared/lyricsync/ensemble.js';
 import { seqRatio } from '../dist/shared/lyricsync/difflib.js';
 import { fft, frameDb, percentile, melFilters } from '../dist/shared/lyricsync/dsp.js';
 import { alignWords } from '../dist/shared/lyricsync/ctc.js';
@@ -36,6 +37,18 @@ test('lyrics text: language, ad-libs, vocalises, tokens', () => {
   assert.deepEqual(toTokens('king', ru), [4, 5, 6, 7]);          // Latin in a Russian song is transliterated
   const en = { lang: 'en', variant: 'xlsr', vocab: { D: 1, A: 2, '|': 3, '<pad>': 0 }, blank: 0, delim: 3 };
   assert.deepEqual(toTokens('да', en), [1, 2]);                   // Cyrillic in an English song too
+});
+
+test('mixed lyrics use the installed models even when the English chorus repeats', () => {
+  const chorus = ['Will you look mе in the еyes?', 'Maybe you want to try with me?', 'Чувствую себя неправильно'];
+  const lines = [...Array.from({ length: 8 }, () => chorus).flat(), 'Я замешал английский с русским', 'Всё равно не поймут'];
+  assert.equal(detectLang(lines), 'mixed');
+  assert.equal(detectLang(chorus.slice(0, 2)), 'en');
+  assert.deepEqual(modelsForLyrics('mixed', (id) => id === 'ru'), ['ru']);
+  assert.deepEqual(modelsForLyrics('mixed', (id) => id === 'en'), ['en']);
+  assert.deepEqual(modelsForLyrics('mixed', () => true), ['ru', 'en']);
+  assert.deepEqual(modelsForLyrics('mixed', () => false), ['ru', 'en']);
+  assert.deepEqual(modelsForLyrics('en', (id) => id === 'ru'), ['en']);
 });
 
 test('difflib ratio equals Python, including the autojunk rule', () => {
@@ -84,6 +97,23 @@ function synth(T, V, spots) {
   return { data: d, T, V };
 }
 
+test('bilingual emissions align both scripts on one timeline and handle lookalikes', () => {
+  const ru = {
+    lp: synth(1000, 4, [[500, 3], [502, 1], [504, 2]]),
+    vocab: { lang: 'ru', variant: 'xlsr', vocab: { '<pad>': 0, д: 1, а: 2, '|': 3 }, blank: 0, delim: 3 },
+  };
+  const en = {
+    lp: synth(1000, 4, [[100, 2], [102, 3]]),
+    vocab: { lang: 'en', variant: 'xlsr', vocab: { '<pad>': 0, '|': 1, M: 2, E: 3 }, blank: 0, delim: 1 },
+  };
+  const { lp, vocab: spec } = bilingualEmissions(ru, en);
+  const res = alignLyrics({ logp: lp, spec, lines: ['mе', 'да'], vocal: null, feats: { F: new Float32Array(0), T: 0, D: 19 }, voiced: null, dur: 20, repeat: false });
+  assert.deepEqual(res.lines.map(({ text }) => text), ['mе', 'да']);
+  assert.ok(Math.abs(res.lines[0].start - 1.85) < 0.03);
+  assert.ok(Math.abs(res.lines[1].start - 9.89) < 0.03);
+  assert.equal(res.meta.recognition.level, 'good');
+});
+
 test('CTC alignment puts words where the model hears them, and honours windows', () => {
   const lp = synth(200, 4, [[50, 1], [52, 2], [120, 2], [122, 1], [121, 3]]);
   const words = [[1, 2], [2, 1]];
@@ -127,6 +157,29 @@ test('library: save, replace, list, delete', () => {
   assert.equal(lib.list().length, 0);
   assert.equal(lib.get('../x'), null);
   assert.throws(() => lib.remove('../x'), /bad sync id/);
+});
+
+test('legacy saved lyrics stay available alongside manual syncs', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lsx-legacy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const lib = new Library(dir);
+  const base = { key: 'art|song', artist: 'Art', title: 'Song', lang: 'ru', text: 'Моя строка\nЕщё строка' };
+  const manual = lib.save({ ...base, duration: 30, lrc: '[00:05.00]Моя строка\n', lines: [], recognition: { score: 1, heard_pct: 100, level: 'good' } });
+  for (const lrc of [undefined, '[00:05.00]Моя строка\n']) {
+    const id = lrc ? '1234567890abcdef' : 'abcdef1234567890';
+    const plain = { ...base, id, createdAt: manual.createdAt };
+    const file = path.join(dir, `${id}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...plain, mode: 'transcribe', ...(lrc && { lrc, lines: [], duration: 30 }) }));
+    const migrated = [];
+    lib.migratePlainLyrics((entry, oldLrc) => migrated.push([entry.id, oldLrc]));
+    assert.deepEqual(migrated, [[id, lrc]]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), plain);
+    assert.equal(lib.get(id).text, base.text);
+    assert.equal(lib.list().find((entry) => entry.id === id).lineCount, 2);
+  }
+  assert.equal(lib.byKey(base.key).length, 3);
+  assert.deepEqual(lib.get(manual.id), manual);
+  lib.migratePlainLyrics(() => assert.fail('already migrated'));
 });
 
 test('manifest: every file is pinned and verified', () => {

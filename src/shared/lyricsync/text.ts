@@ -14,6 +14,26 @@ const TAG_RE = /^\s*@[\p{L}\p{N}_.-]+\s*$/u;                 // @nick instead of
 const REPEAT_RE = /\s*[([]?\s*(?:[xх×*]\s*([2-9])|([2-9])\s*[xх×]|([2-9])\s*раза?)\s*[)\]]?\s*$/i;
 export const CYR = /[а-яёіїєґ]/i;
 export const LAT = /[a-z]/i;
+export type ModelLanguage = 'ru' | 'en';
+export type LyricsLanguage = ModelLanguage | 'uk' | 'mixed';
+
+const LOOKALIKES = 'аесорху'.split('');
+const ASCII_LOOKALIKES = 'aecopxy';
+
+/** Correct lookalikes only inside words that already mix scripts, e.g. еyes and mе. */
+export function normalizeMixedWord(word: string): string {
+  const w = word.toLowerCase();
+  if (!CYR.test(w) || !LAT.test(w)) return w;
+  const cyr = [...w].filter((c) => CYR.test(c));
+  const lat = [...w].filter((c) => LAT.test(c));
+  if (lat.length >= cyr.length && cyr.every((c) => LOOKALIKES.includes(c))) {
+    return w.replace(/[аесорху]/g, (c) => ASCII_LOOKALIKES[LOOKALIKES.indexOf(c)]);
+  }
+  if (cyr.length >= lat.length && lat.every((c) => ASCII_LOOKALIKES.includes(c))) {
+    return w.replace(/[aecopxy]/g, (c) => LOOKALIKES[ASCII_LOOKALIKES.indexOf(c)]);
+  }
+  return w;
+}
 
 function isBreak(s: string): boolean {
   // empty, [section], @nick or a separator line without letters/digits ("_____")
@@ -61,14 +81,28 @@ export function suspiciousLines(raw: string): string[] {
 
 const EN_WORDS = new Set('the and you your i to me my it is in of that this we be on for with not but are was they what all'.split(' '));
 
-export function detectLang(lines: string[]): 'ru' | 'uk' | 'en' {
-  const text = lines.join(' ').toLowerCase();
+export function detectLang(lines: string[]): LyricsLanguage {
+  const text = lines.join(' ').split(/\s+/).map(normalizeMixedWord).join(' ');
+  // Count distinct words so repeating a chorus does not hide the language of a verse.
+  const words = new Set(text.match(/[\p{L}]+/gu));
+  const cyrWords = [...words].filter((w) => /^[а-яёіїєґ]{2,}$/.test(w));
+  const latWords = [...words].filter((w) => /^[a-z]{2,}$/.test(w));
+  const cyrLetters = cyrWords.join('').length, latLetters = latWords.join('').length;
+  const minorityLetters = Math.min(cyrLetters, latLetters);
+  if (cyrWords.length >= 3 && latWords.length >= 3 && minorityLetters >= Math.max(12, 0.15 * (cyrLetters + latLetters))) return 'mixed';
   const cyr = (text.match(/[а-яёіїєґ]/g) || []).length;
   const lat = (text.match(/[a-z]/g) || []).length;
   if (cyr < lat) return 'en';
   let uk = 0, ru = 0;
   for (const c of text) { if ('іїєґ'.includes(c)) uk++; else if ('ыэъё'.includes(c)) ru++; }
   return uk > ru ? 'uk' : 'ru';
+}
+
+export function modelsForLyrics(lang: LyricsLanguage, installed: (lang: ModelLanguage) => boolean): ModelLanguage[] {
+  if (lang !== 'mixed') return [lang === 'en' ? 'en' : 'ru'];
+  const models: ModelLanguage[] = ['ru', 'en'];
+  const ready = models.filter(installed);
+  return ready.length ? ready : models;
 }
 
 export function englishShare(lines: string[]): number {
@@ -110,7 +144,7 @@ const SPECIAL = new Set(['|', '-', '<pad>', '<s>', '</s>', '<unk>', '[PAD]', '[U
 
 /** Word -> ids of the model alphabet (empty if nothing is left). */
 export function toTokens(word: string, spec: Vocab): number[] {
-  let w = word.toLowerCase();
+  let w = normalizeMixedWord(word);
   let keep: string[];
   if (spec.lang === 'ru' || spec.lang === 'uk') {
     if (LAT.test(w)) w = latToCyr(w);
@@ -120,6 +154,8 @@ export function toTokens(word: string, spec: Vocab): number[] {
     } else {
       keep = [...w].filter((c) => c in spec.vocab && !SPECIAL.has(c));
     }
+  } else if (spec.lang === 'mixed') {
+    keep = [...w].filter((c) => c in spec.vocab && !SPECIAL.has(c));
   } else {
     if (CYR.test(w)) w = cyrToLat(w);
     keep = [...w.toUpperCase()].filter((c) => c in spec.vocab && !SPECIAL.has(c));

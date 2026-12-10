@@ -10,26 +10,34 @@ import os from 'os';
 import path from 'path';
 import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
-import { detectLang, parseLyrics, suspiciousLines } from '../../shared/lyricsync/text';
+import { detectLang, modelsForLyrics, parseLyrics, suspiciousLines } from '../../shared/lyricsync/text';
 import { logWarn } from '../logger';
 import { resolveFfmpegPath } from '../ipc/downloader';
 import { assertMainRenderer, safeSend } from '../ipc/guard';
 import { setLocalLyricsProvider, updateLyricsPref } from '../ipc/lyrics';
 import { eFetch, readFileHead, streamResponseToFile } from '../ipc/net';
-import { resolveTrackStream } from '../ipc/soundcloud-api';
+import { resolveTrackStream, SoundCloudError } from '../ipc/soundcloud-api';
 import { getStore } from '../ipc/store';
-import { isHlsPlaylistBuffer } from '../ipc/validators';
-import { Library, lyricsKey, type SyncEntry } from './library';
+import { isHlsPlaylistBuffer, safeFileName } from '../ipc/validators';
+import { Library, lyricsKey, type LyricsEntry, type SyncEntry } from './library';
 import { LANGUAGES, SEPARATOR, packSize, runtimePack, wasmPack, type Lang, type Pack } from './manifest';
 import { dirSize, freeSpace, installPack, isInstalled, packDir, PackError, removePack, type FetchFn } from './models';
 import type { JobSpec, Stage, WorkerMsg } from './worker';
-import type { AlignResult } from '../../shared/lyricsync/pipeline';
+import { toLrc, type AlignResult } from '../../shared/lyricsync/pipeline';
+import { MAX_SYNC_SECONDS, readSyncSegment, retimeLines, type SyncSegment } from '../../shared/lyricsync/timing';
 
 const WATCHDOG_MS = 180_000;          // no word from the worker this long = stuck
 const MAX_AUDIO_BYTES = 300 * 1024 * 1024;
-const MAX_SECONDS = 15 * 60;
 
 type PublicPack = 'engine' | Lang;
+const PUBLIC_PACKS: readonly PublicPack[] = ['engine', 'ru', 'en'];
+type WorkerResult = Extract<WorkerMsg, { type: 'result' }>;
+
+function libraryChoice(entry: LyricsEntry) {
+  return 'lrc' in entry
+    ? { lyrics: entry.lines.map((line) => line.text).join('\n'), syncedLyrics: entry.lrc, source: 'sixteen' }
+    : { lyrics: entry.text, source: 'sixteen' };
+}
 
 interface JobState {
   id: string;
@@ -38,6 +46,7 @@ interface JobState {
   startedAt: number;
   child: UtilityProcess | null;
   controller: AbortController;
+  note?: 'wasm';
   title: string;
   artist: string;
 }
@@ -47,6 +56,7 @@ export interface StartRequest {
   text: string;
   lang?: 'auto' | Lang;
   anchors?: Record<string, number>;
+  segment?: SyncSegment;
 }
 
 function threadsFor(): number {
@@ -84,13 +94,13 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
   let install: { packs: PublicPack[]; ctl: AbortController; done: number; total: number; speed: number } | null = null;
 
   function packStatus() {
-    const list: PublicPack[] = ['engine', 'ru', 'en'];
-    return list.map((id) => {
+    return PUBLIC_PACKS.map((id) => {
       const ps = packsFor(id);
-      const installed = ps.every((p) => isInstalled(base, p));
+      const missing = ps.filter((p) => !isInstalled(base, p));
       return {
-        id, installed,
+        id, installed: !missing.length,
         size: ps.reduce((s, p) => s + packSize(p), 0),
+        downloadSize: missing.reduce((s, p) => s + packSize(p), 0),
         onDisk: ps.reduce((s, p) => s + dirSize(packDir(base, p)), 0),
         installing: !!install && install.packs.includes(id),
       };
@@ -125,22 +135,34 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
 
   // ---- library <-> lyrics panel ----------------------------------------------------
   const fmtDate = (iso: string) => { try { return new Date(iso).toLocaleDateString(); } catch { return ''; } };
+  try {
+    lib.migratePlainLyrics((entry, oldLrc) => {
+      const pref = updateLyricsPref('get', entry.key) as { choice?: { source?: string; syncedLyrics?: string; lyrics?: string } } | null;
+      const choice = pref?.choice;
+      if ((choice?.source === 'sixteen' && oldLrc && choice.syncedLyrics === oldLrc) ||
+          (choice?.source === 'whisper' && choice.lyrics === entry.text)) {
+        updateLyricsPref('setChoice', entry.key, entry.text ? libraryChoice(entry) : null);
+      }
+    });
+  } catch (e) { logWarn('[lyricsync] could not migrate saved lyrics:', String(e)); }
   setLocalLyricsProvider((key) => lib.byKey(key).map((e) => ({
     id: e.id,
-    label: `${e.artist} — ${e.title} · ${fmtDate(e.createdAt)}`,
-    lyrics: e.lines.map((l) => l.text).join('\n'),
-    syncedLyrics: e.lrc,
-  })));
+    label: `${[e.artist, e.title].filter(Boolean).join(' — ')} · ${fmtDate(e.createdAt)}${'segment' in e && e.segment ? ` · ${e.segment.start}–${e.segment.start + e.segment.duration} s` : ''}`,
+    ...libraryChoice(e),
+  })).filter((version) => version.lyrics));
 
   // ---- jobs -----------------------------------------------------------------------
   let job: JobState | null = null;
-  let last: { view: ReturnType<typeof resultView>; result: AlignResult; req: StartRequest; savedId?: string } | null = null;
+  let last: { view: ReturnType<typeof resultView>; result: WorkerResult; req: StartRequest; savedId?: string } | null = null;
+  const pickedAudio = new Set<string>();
+  let preview: AbortController | null = null;
 
-  function resultView(j: JobState, req: StartRequest, lang: Lang, res: Extract<WorkerMsg, { type: 'result' }>) {
+  function resultView(j: JobState, req: StartRequest, res: WorkerResult) {
     return {
-      id: j.id, res: summarize(res.result), lrc: res.lrc, lang, title: j.title, artist: j.artist,
+      id: j.id, lang: res.lang, title: j.title, artist: j.artist, segment: req.segment,
       key: lyricsKey(j.artist, j.title), url: req.source.kind === 'sc' ? req.source.url : undefined,
       took: (Date.now() - j.startedAt) / 1000, timings: res.timings, backend: res.backend, saved: false,
+      res: summarize(res.result), lrc: res.lrc,
     };
   }
 
@@ -166,7 +188,7 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     return { file: out };
   }
 
-  function runWorker(j: JobState, spec: JobSpec): Promise<Extract<WorkerMsg, { type: 'result' }>> {
+  function runWorker(j: JobState, spec: JobSpec): Promise<WorkerResult> {
     return new Promise((resolve, reject) => {
       const child = utilityProcess.fork(path.join(__dirname, 'worker.js'), [], { serviceName: 'SixteenCloud lyricsync', stdio: 'pipe' });
       j.child = child;
@@ -178,7 +200,7 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
       });
       let lastMsg = Date.now(), settled = false, stderr = '';
       child.stderr?.on('data', (c: Buffer) => { stderr = (stderr + c.toString()).slice(-1500); });
-      const finish = (err: Error | null, res?: Extract<WorkerMsg, { type: 'result' }>) => {
+      const finish = (err: Error | null, res?: WorkerResult) => {
         if (settled) return;
         settled = true;
         clearInterval(dog);
@@ -208,11 +230,17 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
 
   async function start(req: StartRequest): Promise<{ id: string }> {
     if (job) throw Object.assign(new Error('another sync is running'), { code: 'busy' });
-    const lines = parseLyrics(req.text || '');
-    if (lines.length < 2) throw Object.assign(new Error('the text is empty'), { code: 'text' });
-    if (lines.length > 400) throw Object.assign(new Error('the text is too long'), { code: 'text' });
-    const lang: Lang = req.lang && req.lang !== 'auto' ? req.lang : (detectLang(lines) === 'en' ? 'en' : 'ru');
-    const missing = (['engine', lang] as PublicPack[]).filter((p) => !packsFor(p).every((x) => isInstalled(base, x)));
+    const segment = readSyncSegment(req.segment);
+    if (segment.start === 0 && segment.duration === MAX_SYNC_SECONDS) req.segment = undefined;
+    const lines = parseLyrics(req.text);
+    if (lines.length < 2 || lines.length > 400) {
+      throw Object.assign(new Error('the text is empty or too long'), { code: 'text' });
+    }
+    const detected = req.lang && req.lang !== 'auto' ? req.lang : detectLang(lines);
+    const lang = detected === 'uk' ? 'ru' : detected;
+    const models = modelsForLyrics(lang, (id) => isInstalled(base, LANGUAGES[id]));
+    const required: PublicPack[] = ['engine', ...models];
+    const missing = required.filter((p) => !packsFor(p).every((x) => isInstalled(base, x)));
     if (missing.length) throw Object.assign(new Error('models are not downloaded'), { code: 'packs', missing });
 
     const title = req.source.kind === 'sc' ? req.source.title : (req.source.title || path.basename(req.source.path).replace(/\.[^.]+$/, ''));
@@ -225,41 +253,51 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     (async () => {
       try {
         let audio: string;
+        let sourceVersion = req.source.kind === 'sc' ? req.source.url : req.source.path;
         if (req.source.kind === 'sc') {
           try { audio = (await fetchAudio(j, req.source.url)).file; }
-          catch (e: any) { throw Object.assign(new Error(String(e?.message || e)), { code: 'fetch' }); }
+          catch (e: any) {
+            if (e instanceof SoundCloudError) throw e;
+            throw Object.assign(new Error(String(e?.message || e)), { code: 'fetch' });
+          }
         } else {
-          if (!fs.existsSync(req.source.path)) throw Object.assign(new Error('file not found'), { code: 'fetch' });
           audio = req.source.path;
+          const stat = fs.statSync(audio, { throwIfNoEntry: false });
+          if (!stat?.isFile()) throw Object.assign(new Error('file not found'), { code: 'fetch' });
+          sourceVersion = JSON.stringify([audio, stat.size, stat.mtimeMs]);
         }
         signal.throwIfAborted();
         const anchors = { lines: [] as Array<[number, number]>, words: [] as Array<[string, number]> };
         for (const [k, v] of Object.entries(req.anchors || {})) {
           if (typeof v !== 'number' || !Number.isFinite(v)) continue;
           const [li, wi] = k.split(':').map(Number);
-          if (!Number.isInteger(li) || li < 1) continue;
-          if (wi && wi > 1) anchors.words.push([`${li - 1}:${wi - 1}`, v]); else anchors.lines.push([li - 1, v]);
+          if (!Number.isInteger(li) || li < 1 || v < segment.start || v > segment.start + segment.duration) continue;
+          if (wi && wi > 1) anchors.words.push([`${li - 1}:${wi - 1}`, v - segment.start]); else anchors.lines.push([li - 1, v - segment.start]);
         }
         const mk = (b: 'native' | 'wasm'): JobSpec => ({
-          audio, lines, lang, anchors, runtimeDir: packDir(base, b === 'wasm' ? wasmPack() : runtimePack()), backend: b,
-          separatorDir: packDir(base, SEPARATOR), languageDir: packDir(base, LANGUAGES[lang]), ffmpeg: resolveFfmpegPath(),
-          threads: threadsFor(), maxSeconds: MAX_SECONDS, meta: { title, artist },
+          audio, runtimeDir: packDir(base, b === 'wasm' ? wasmPack() : runtimePack()), backend: b,
+          separatorDir: packDir(base, SEPARATOR), ffmpeg: resolveFfmpegPath(), threads: threadsFor(),
+          maxSeconds: segment.duration, startSeconds: segment.start, meta: { title, artist },
+          acousticCache: path.join(tmpDir, 'acoustic', crypto.createHash('sha256')
+            .update(JSON.stringify([sourceVersion, segment, models, b])).digest('hex') + '.bin'),
+          lines, lang, anchors, models: models.map((id) => ({ lang: id, dir: packDir(base, LANGUAGES[id]) })),
         });
-        let res: Extract<WorkerMsg, { type: 'result' }>;
+        let res: WorkerResult;
         try {
           res = await runWorker(j, mk(backend()));
         } catch (e: any) {
           if (e?.code !== 'runtime' || backend() === 'wasm' || signal.aborted) throw e;
           // the native engine does not load on this machine: switch to WebAssembly for good
           logWarn('[lyricsync] native runtime failed, switching to wasm:', e?.message);
-          emit({ kind: 'job', id: j.id, stage: 'runtime', overall: 0.02, elapsed: (Date.now() - j.startedAt) / 1000, note: 'wasm' });
+          j.note = 'wasm';
+          emit({ kind: 'job', id: j.id, stage: 'runtime', overall: 0.02, elapsed: (Date.now() - j.startedAt) / 1000, note: j.note });
           if (!isInstalled(base, wasmPack())) await installPack(base, wasmPack(), fetchFn, signal, () => {});
           signal.throwIfAborted();
           store.set('lyricsync.backend', 'wasm');
           res = await runWorker(j, mk('wasm'));
         }
         signal.throwIfAborted();
-        last = { view: resultView(j, req, lang, res), result: res.result, req };
+        last = { view: resultView(j, req, res), result: res, req };
         emit({ kind: 'job-done', view: last.view });
       } catch (e: any) {
         const code = signal.aborted ? 'cancelled' : e?.code || 'internal';
@@ -288,6 +326,56 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     };
   }
 
+  function currentDraft(id: string): Omit<SyncEntry, 'id' | 'createdAt'> {
+    if (!last || last.view.id !== id) throw new Error('No matching lyrics sync');
+    const { result: output, req, view } = last;
+    return {
+      key: view.key, title: view.title, artist: view.artist, url: view.url, lang: view.lang, text: req.text,
+      duration: output.result.meta.duration, lrc: output.lrc, recognition: output.result.meta.recognition, anchors: req.anchors, segment: req.segment,
+      lines: output.result.lines.map(l => ({ t: l.start, end: l.end, text: l.text, match: l.match, guessed: l.conf === -9, words: l.words.map(w => [w.start, w.w]) })),
+    };
+  }
+
+  function withTimings<T extends Omit<SyncEntry, 'id' | 'createdAt'>>(entry: T, starts: unknown): T {
+    const lines = retimeLines(entry.lines, starts, entry.duration);
+    if (lines === entry.lines || lines.every((line, i) => line === entry.lines[i])) return entry;
+    const gaps: Array<[number, number]> = [];
+    for (const gap of entry.lrc.matchAll(/^\[(\d+):(\d+(?:\.\d+)?)\]\s*$/gm)) {
+      const start = Number(gap[1]) * 60 + Number(gap[2]);
+      if (!lines.some(line => start >= line.t && start <= line.end)) gaps.push([start, start]);
+    }
+    const lrc = toLrc({
+      lines: lines.map(line => ({ start: line.t, text: line.text, words: line.words.map(([start, w]) => ({ start, w })) })),
+      gaps, meta: { duration: entry.duration },
+    }, { title: entry.title, artist: entry.artist, enhanced: /\]\s*<\d+:\d/.test(entry.lrc) });
+    return { ...entry, lines, lrc };
+  }
+
+  function applyDraft(entry: Omit<SyncEntry, 'id' | 'createdAt'>): void {
+    if (!last) return;
+    last.result.lrc = entry.lrc;
+    last.result.result.lines.forEach((line, index) => {
+      const edit = entry.lines[index];
+      const delta = edit.t - line.start;
+      line.start = edit.t;
+      line.end = edit.end;
+      line.words.forEach((word, i) => {
+        word.start = edit.words[i][0];
+        word.end = Math.max(word.start, Math.min(edit.end, word.end + delta));
+      });
+    });
+    last.view.lrc = entry.lrc;
+    last.view.res = summarize(last.result.result);
+  }
+
+  function syncEntry(id: unknown): SyncEntry {
+    const entry = typeof id === 'string' ? lib.get(id) : null;
+    if (!entry || !('lrc' in entry) || typeof entry.lrc !== 'string' || !('lines' in entry) || !Array.isArray(entry.lines)) {
+      throw new Error('No matching timed lyrics');
+    }
+    return entry as SyncEntry;
+  }
+
   // ---- IPC ------------------------------------------------------------------------
   const H = (ch: string, fn: (...a: any[]) => unknown) => ipcMain.handle(ch, async (event, ...a) => {
     assertMainRenderer(event, mainWindow);
@@ -297,13 +385,13 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
   H(IPC_CHANNELS.LSYNC_STATUS, () => ({
     packs: packStatus(),
     install: install ? { packs: install.packs, done: install.done, total: install.total, speed: install.speed } : null,
-    job: job ? { id: job.id, stage: job.stage, overall: job.overall, elapsed: (Date.now() - job.startedAt) / 1000, title: job.title, artist: job.artist } : null,
+    job: job ? { id: job.id, stage: job.stage, overall: job.overall, elapsed: (Date.now() - job.startedAt) / 1000, title: job.title, artist: job.artist, note: job.note } : null,
     last: last?.view ?? null,
     disk: { used: dirSize(base), free: freeSpace(base), dir: base },
     hw: { cores: os.cpus().length, threads: threadsFor(), ramGb: Math.round(os.totalmem() / 1e9 * 10) / 10, freeRamGb: Math.round(os.freemem() / 1e9 * 10) / 10, backend: backend(), platform: `${process.platform}/${process.arch}` },
   }));
   H(IPC_CHANNELS.LSYNC_INSTALL, async (ids: unknown) => {
-    const list = [...new Set((Array.isArray(ids) ? ids : []).filter((x): x is PublicPack => x === 'engine' || x === 'ru' || x === 'en'))];
+    const list = [...new Set((Array.isArray(ids) ? ids : []).filter((x): x is PublicPack => PUBLIC_PACKS.includes(x)))];
     if (!list.length) throw new Error('nothing to install');
     if (install) throw new Error('busy');
     installSet(list).catch((e: any) => {
@@ -314,18 +402,19 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
   });
   H(IPC_CHANNELS.LSYNC_CANCEL_INSTALL, () => { install?.ctl.abort(); return true; });
   H(IPC_CHANNELS.LSYNC_REMOVE, (id: unknown) => {
-    if (id !== 'engine' && id !== 'ru' && id !== 'en') throw new Error('unknown pack');
+    if (!PUBLIC_PACKS.includes(id as PublicPack)) throw new Error('unknown pack');
     if (job || install) throw new Error('busy');
-    for (const p of packsFor(id)) removePack(base, p);
+    for (const p of packsFor(id as PublicPack)) removePack(base, p);
     if (id === 'engine') { removePack(base, wasmPack()); removePack(base, runtimePack()); }
     return packStatus();
   });
   H(IPC_CHANNELS.LSYNC_START, (req: unknown) => {
-    const r = req as StartRequest;
-    if (!r || typeof r.text !== 'string' || r.text.length > 100_000 || (r.source?.kind !== 'sc' && r.source?.kind !== 'file')) throw new Error('bad request');
-    if (r.lang !== undefined && r.lang !== 'auto' && r.lang !== 'ru' && r.lang !== 'en') throw new Error('bad language');
+    const r = req as StartRequest & { mode?: unknown };
+    if (!r || (r.source?.kind !== 'sc' && r.source?.kind !== 'file')) throw new Error('bad request');
+    if ((r.mode !== undefined && r.mode !== 'align') || typeof r.text !== 'string' || r.text.length > 100_000) throw new Error('bad request');
+    if (r.lang !== undefined && !['auto', 'ru', 'en'].includes(r.lang)) throw new Error('bad language');
     if (r.source.kind === 'sc' && (typeof r.source.url !== 'string' || !/^https:\/\/(m\.)?soundcloud\.com\//.test(r.source.url))) throw new Error('bad track url');
-    if (r.source.kind === 'file' && typeof r.source.path !== 'string') throw new Error('bad file');
+    if (r.source.kind === 'file' && !pickedAudio.has(r.source.path)) throw new Error('Choose an audio file first');
     return start(r).catch((e: any) => ({ error: { code: e?.code || 'internal', message: String(e?.message || e), missing: e?.missing } }));
   });
   H(IPC_CHANNELS.LSYNC_CANCEL, () => {
@@ -340,25 +429,59 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     return { lines: lines.length, lang: lines.length ? detectLang(lines) : null, suspicious: suspiciousLines(text).slice(0, 5) };
   });
   H(IPC_CHANNELS.LSYNC_SAVE, (opts: unknown) => {
-    const o = (opts || {}) as { id?: string; title?: string; artist?: string; url?: string; key?: string; apply?: boolean };
+    const o = (opts || {}) as { id?: string; title?: string; artist?: string; url?: string; key?: string; apply?: boolean; starts?: unknown };
     if (!last || last.view.id !== o.id) throw new Error('nothing to save');
     const title = String(o.title || '').slice(0, 300), artist = String(o.artist || '').slice(0, 300);
     const key = typeof o.key === 'string' && o.key ? o.key.slice(0, 600) : lyricsKey(artist, title);
-    const r = last.result;
-    const entry: Omit<SyncEntry, 'id' | 'createdAt'> = {
-      key, title, artist, url: typeof o.url === 'string' ? o.url.slice(0, 500) : undefined, lang: last.view.lang, duration: last.view.res.duration,
-      lrc: last.view.lrc, text: last.req.text.slice(0, 100_000),
-      lines: r.lines.map((l) => ({ t: l.start, end: l.end, text: l.text, match: l.match, guessed: l.conf === -9, words: l.words.map((w) => [w.start, w.w] as [number, string]) })),
-      recognition: r.meta.recognition, anchors: last.req.anchors,
-    };
-    const saved = lib.save(entry);
+    const draft = withTimings(currentDraft(o.id!), o.starts);
+    const saved = lib.save({ ...draft, key, title, artist, url: typeof o.url === 'string' ? o.url.slice(0, 500) : undefined });
+    applyDraft(saved);
     last.savedId = saved.id;
     last.view.saved = true;
-    if (o.apply !== false) {
-      try { updateLyricsPref('setChoice', key, { lyrics: entry.lines.map((l) => l.text).join('\n'), syncedLyrics: entry.lrc, source: 'sixteen' }); } catch (e: any) { logWarn('[lyricsync] set choice failed:', e?.message); }
+    if (o.apply === true || (!saved.segment && o.apply !== false)) {
+      try { updateLyricsPref('setChoice', key, libraryChoice(saved)); } catch (e: any) { logWarn('[lyricsync] set choice failed:', e?.message); }
     }
     emit({ kind: 'saved', id: saved.id, key });
-    return { id: saved.id, key };
+    return { id: saved.id, key, view: last.view };
+  });
+  H(IPC_CHANNELS.LSYNC_EDIT_SAVED, (id: unknown, starts: unknown) => {
+    const before = syncEntry(id);
+    const updated = withTimings(before, starts);
+    if (updated !== before) {
+      lib.updateTimings(updated);
+      const pref = updateLyricsPref('get', before.key) as { choice?: { source?: string; syncedLyrics?: string } } | null;
+      if (pref?.choice?.source === 'sixteen' && pref.choice.syncedLyrics === before.lrc) updateLyricsPref('setChoice', updated.key, libraryChoice(updated));
+      if (last?.savedId === updated.id) applyDraft(updated);
+    }
+    return { entry: updated, view: last?.view };
+  });
+  H(IPC_CHANNELS.LSYNC_EXPORT, async (id: unknown, saved: unknown, starts: unknown) => {
+    if (typeof id !== 'string') throw new Error('Invalid lyrics id');
+    const draft = withTimings(saved === true ? syncEntry(id) : currentDraft(id), starts);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: safeFileName([draft.artist, draft.title].filter(Boolean).join(' - ') || 'Lyrics') + '.lrc',
+      filters: [{ name: 'LRC', extensions: ['lrc'] }],
+    });
+    if (result.canceled || !result.filePath) return false;
+    await fs.promises.writeFile(result.filePath, draft.lrc, 'utf8');
+    return true;
+  });
+  H(IPC_CHANNELS.LSYNC_PREVIEW, (source: unknown, start: unknown) => {
+    if (typeof source !== 'string' || !pickedAudio.has(source) || typeof start !== 'number' ||
+        !Number.isFinite(start) || start < 0 || start > 86400) throw new Error('Choose a preview file and valid time');
+    preview?.abort();
+    const controller = new AbortController();
+    preview = controller;
+    return new Promise<string>((resolve, reject) => {
+      execFile(resolveFfmpegPath(), ['-v', 'error', '-nostdin', '-ss', String(start), '-protocol_whitelist', 'file',
+        '-i', source, '-t', '4', '-vn', '-ac', '1', '-b:a', '96k', '-f', 'mp3', 'pipe:1'],
+      { encoding: 'buffer', signal: controller.signal, windowsHide: true, timeout: 8000, maxBuffer: 128 * 1024 },
+      (error, stdout) => {
+        if (preview === controller) preview = null;
+        if (error || stdout.length < 500) reject(new Error('Could not preview this part of the audio'));
+        else resolve(stdout.toString('base64'));
+      });
+    });
   });
   H(IPC_CHANNELS.LSYNC_LIBRARY, () => lib.list());
   H(IPC_CHANNELS.LSYNC_GET, (id: unknown) => (typeof id === 'string' ? lib.get(id) : null));
@@ -373,8 +496,11 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     // a deleted sync must not stay chosen in the Lyrics panel
     if (e) {
       try {
-        const pref = updateLyricsPref('get', e.key) as { choice?: { source?: string; syncedLyrics?: string } } | null;
-        if (pref?.choice?.source === 'sixteen' && pref.choice.syncedLyrics === e.lrc) updateLyricsPref('setChoice', e.key, null);
+        const pref = updateLyricsPref('get', e.key) as { choice?: { source?: string; lyrics?: string; syncedLyrics?: string } } | null;
+        const chosen = libraryChoice(e);
+        if (pref?.choice?.source === chosen.source && pref.choice.lyrics === chosen.lyrics && pref.choice.syncedLyrics === chosen.syncedLyrics) {
+          updateLyricsPref('setChoice', e.key, null);
+        }
       } catch { /* ignore */ }
     }
     return lib.list();
@@ -385,10 +511,12 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
       filters: [{ name: 'Audio', extensions: ['mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav', 'webm', 'mka'] }],
     });
     if (r.canceled || !r.filePaths[0]) return null;
+    pickedAudio.add(r.filePaths[0]);
     return { path: r.filePaths[0], name: path.basename(r.filePaths[0]) };
   });
 
   app.on('before-quit', () => {
+    preview?.abort();
     install?.ctl.abort();
     job?.controller.abort();
     try { job?.child?.kill(); } catch { /* gone */ }

@@ -200,34 +200,49 @@ export async function separateVocals(ort: Ort, sess: Session, left: Float32Array
   const gen = chunk - 2 * trim;
   const pad = gen + trim - (N % gen);
   const M = trim + N + pad;
-  const mixL = new Float32Array(M), mixR = new Float32Array(M);
-  for (let i = 0; i < N; i++) { mixL[trim + i] = left[i] * sc; mixR[trim + i] = right[i] * sc; }
   const step = Math.trunc((1 - cfg.overlap) * chunk);
-  const resL = new Float64Array(M), resR = new Float64Array(M), div = new Float64Array(M);
+  const resL = new Float64Array(chunk), resR = new Float64Array(chunk), div = new Float64Array(chunk);
+  const pl = new Float32Array(chunk), pr = new Float32Array(chunk);
+  const L = new Float32Array(N), R = new Float32Array(N);
   const win = hann(cfg.nFft);
+  const overlapWindow = (length: number) => Float64Array.from({ length }, (_, k) =>
+    length > 1 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * k) / (length - 1)) : 1);
+  const weights = overlapWindow(chunk);
   const nChunks = Math.ceil(M / step);
+  let vp = 0;
   for (let c = 0, i = 0; i < M; i += step, c++) {
     cancel();
     const end = Math.min(i + chunk, M), actual = end - i;
-    const pl = new Float32Array(chunk), pr = new Float32Array(chunk);
-    pl.set(mixL.subarray(i, end)); pr.set(mixR.subarray(i, end));
+    pl.fill(0);
+    pr.fill(0);
+    for (let j = Math.max(i, trim); j < Math.min(end, trim + N); j++) {
+      pl[j - i] = left[j - trim] * sc;
+      pr[j - i] = right[j - trim] * sc;
+    }
     const spek = stftChunk(pl, pr, cfg, win);
     const out = await sess.run({ input: new ort.Tensor('float32', spek, [1, 4, cfg.dimF, cfg.dimT]) });
     const pred = out[sess.outputNames[0]].data as Float32Array;
     const [yl, yr] = istftChunk(pred, cfg, win);
-    // numpy.hanning (symmetric) over the actual chunk length
+    const w = actual === chunk ? weights : overlapWindow(actual);
     for (let k = 0; k < actual; k++) {
-      const w = actual > 1 ? 0.5 - 0.5 * Math.cos((2 * Math.PI * k) / (actual - 1)) : 1;
-      resL[i + k] += yl[k] * w; resR[i + k] += yr[k] * w; div[i + k] += w;
+      const slot = (i + k) % chunk;
+      resL[slot] += yl[k] * w[k];
+      resR[slot] += yr[k] * w[k];
+      div[slot] += w[k];
+    }
+    // Samples before the next chunk start have received every contribution.
+    for (let j = i; j < Math.min(i + step, M); j++) {
+      const slot = j % chunk;
+      const k = j - trim;
+      if (k >= 0 && k < N) {
+        const d = div[slot] || 1;
+        L[k] = (resL[slot] / d) * peak;
+        R[k] = (resR[slot] / d) * peak;
+        vp = Math.max(vp, Math.abs(L[k]), Math.abs(R[k]));
+      }
+      resL[slot] = resR[slot] = div[slot] = 0;
     }
     progress(Math.min(1, (c + 1) / nChunks));
-  }
-  const L = new Float32Array(N), R = new Float32Array(N);
-  let vp = 0;
-  for (let k = 0; k < N; k++) {
-    const d = div[trim + k] || 1;
-    L[k] = (resL[trim + k] / d) * peak; R[k] = (resR[trim + k] / d) * peak;
-    vp = Math.max(vp, Math.abs(L[k]), Math.abs(R[k]));
   }
   if (vp > 0.9) { const s = 0.9 / vp; for (let k = 0; k < N; k++) { L[k] *= s; R[k] *= s; } }
   return [L, R];
