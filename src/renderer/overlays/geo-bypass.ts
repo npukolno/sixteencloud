@@ -30,6 +30,7 @@ export function getGeoBypassOverlayHTML(): string {
         <div class="sc-overlay-hint">${t('net.antidpi_hint')}</div>
         <span class="sc-overlay-label">${t('net.method')}</span>
         <select class="sc-overlay-select" id="sc-net-method">
+          <option value="auto">${t('net.method_auto')}</option>
           <option value="alias">${t('net.method_alias')}</option>
           <option value="both">${t('net.method_both')}</option>
           <option value="tlsrec">${t('net.method_tlsrec')}</option>
@@ -49,14 +50,14 @@ export function getGeoBypassOverlayHTML(): string {
           <option value="secure">${t('net.doh_secure')}</option>
           <option value="off">${t('net.doh_off')}</option>
         </select>
-        <select class="sc-overlay-select" id="sc-net-doh-provider" style="margin-top: 8px;">
+        <select class="sc-overlay-select" id="sc-net-doh-provider">
           <option value="cloudflare">Cloudflare</option>
           <option value="google">Google</option>
           <option value="quad9">Quad9</option>
           <option value="adguard">AdGuard</option>
           <option value="custom">${t('net.doh_custom')}</option>
         </select>
-        <input type="text" class="sc-overlay-input" id="sc-net-doh-custom" placeholder="https://dns.example/dns-query" style="margin-top: 8px;" hidden>
+        <input type="text" class="sc-overlay-input" id="sc-net-doh-custom" placeholder="https://dns.example/dns-query" hidden>
         <div class="sc-overlay-hint">${t('net.doh_hint')}</div>
       </div>
 
@@ -114,7 +115,7 @@ export function getGeoBypassOverlayScript(): string {
     'geo.disabled', 'geo.proxy_active', 'geo.header_only', 'geo.applying',
     'geo.applied', 'geo.apply_reload', 'geo.testing', 'geo.reachable',
     'geo.unreachable', 'geo.test_failed', 'net.testing', 'net.dns', 'net.direct', 'net.via_antidpi',
-    'net.verdict_ok', 'net.verdict_antidpi', 'net.verdict_blocked', 'net.verdict_dns', 'net.verdict_audio', 'net.audio', 'net.saved', 'net.invalid_doh',
+    'net.verdict_ok', 'net.verdict_antidpi', 'net.verdict_blocked', 'net.verdict_dns', 'net.verdict_audio', 'net.audio', 'net.routes', 'net.strategy_none', 'net.strategy_alias', 'net.strategy_tlsrec', 'net.strategy_split', 'net.strategy_both', 'net.strategy_blocked', 'net.saved', 'net.invalid_doh',
   ]));
   return `
     (function() {
@@ -152,7 +153,7 @@ export function getGeoBypassOverlayScript(): string {
       api.storeGet('network').then(function(net) {
         if (!net) return;
         antiDpi.checked = !!net.antiDpi;
-        method.value = net.antiDpiMethod || 'alias';
+        method.value = net.antiDpiMethod || 'auto';
         scope.value = net.antiDpiScope || 'soundcloud';
         dohMode.value = net.dohMode || 'automatic';
         dohProvider.value = net.dohProvider || 'cloudflare';
@@ -201,7 +202,10 @@ export function getGeoBypassOverlayScript(): string {
           netResult.textContent = _t(verdict) + '\\n\\n' +
             _t('net.dns') + ': ' + (r.dns.ok ? (r.dns.address || 'OK') + ', ' + r.dns.ms + ' ms' : (r.dns.error || 'error')) + '\\n' +
             _t('net.direct') + ':\\n' + describe(r.direct) + '\\n' + _t('net.via_antidpi') + ':\\n' + describe(r.antiDpi) + '\\n' +
-            _t('net.audio') + ': ' + (r.audio.ok ? 'OK, ' + r.audio.ms + ' ms' : (r.audio.error || 'error'));
+            _t('net.audio') + ': ' + (r.audio.ok ? 'OK, ' + r.audio.ms + ' ms' : (r.audio.error || 'error')) +
+            (Object.keys(r.routes || {}).length ? '\\n' + _t('net.routes') + ':\\n' + Object.keys(r.routes).map(function(host) {
+              return '  ' + host + ': ' + _t('net.strategy_' + (r.routes[host] || 'blocked'));
+            }).join('\\n') : '');
         }).catch(function(e) {
           netResult.textContent = String(e && e.message || e);
         }).finally(function() { netTest.disabled = false; });

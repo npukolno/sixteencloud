@@ -105,7 +105,7 @@ test('the proxy tunnels with a split ClientHello and relays both ways', async ()
   const resolved = [];
   const proxy = await startAntiDpiProxy({
     resolve: async host => { resolved.push(host); return ['127.0.0.1']; },
-    method: () => 'both',
+    strategy: () => 'both',
     allowLoopback: true,
   });
   try {
@@ -130,7 +130,7 @@ test('the proxy tunnels with a split ClientHello and relays both ways', async ()
 });
 
 test('the proxy refuses to tunnel into loopback', async () => {
-  const proxy = await startAntiDpiProxy({ resolve: async () => ['127.0.0.1'], method: () => 'both' });
+  const proxy = await startAntiDpiProxy({ resolve: async () => ['127.0.0.1'], strategy: () => 'both' });
   try {
     assert.match(await request(proxy.port, 'CONNECT evil.example:443 HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 502 /);
     assert.match(await request(proxy.port, 'CONNECT 127.0.0.1:22 HTTP/1.1\r\n\r\n'), /^HTTP\/1\.1 502 /);
@@ -201,7 +201,7 @@ test('the alias tunnel names the alias in TLS and keeps the real Host header', a
   upstream.listen(0, '127.0.0.1');
   await once(upstream, 'listening');
   const proxy = await startAntiDpiProxy({
-    resolve: async () => ['127.0.0.1'], method: () => 'alias', identity: frontId, allowLoopback: true,
+    resolve: async () => ['127.0.0.1'], strategy: () => 'alias', identity: frontId, allowLoopback: true,
     alias: host => host === 'real.test' ? 'alias.test' : null,
     connect: () => new Promise(resolve => { const s = net.connect(upstream.address().port, '127.0.0.1', () => resolve(s)); }),
     upstreamTls: { ca: upstreamId.cert },
@@ -279,4 +279,47 @@ test('the upstream dialer authenticates to SOCKS5 and HTTP proxies', async () =>
     for (const s of open) s.destroy();
     echo.close(); socks.close(); http.close();
   }
+});
+
+test('automatic mode picks the cheapest route that delivers the whole answer', async () => {
+  const { createLocalIdentity } = await import('../dist/main/self-signed.js');
+  const { pickRoutes, tryStrategy } = await import('../dist/main/route-probe.js');
+  const { routeGroup, strategyCandidates } = await import('../dist/shared/network.js');
+  const id = createLocalIdentity(['open.test', 'blocked.test', 'alias.test', 'stall.test']);
+  const body = 'x'.repeat(50_000);
+  const server = tls.createServer({ key: id.key, cert: id.cert, ALPNProtocols: ['http/1.1'],
+    SNICallback: (name, cb) => cb(name === 'blocked.test' ? new Error('dropped') : null, tls.createSecureContext({ key: id.key, cert: id.cert })) }, socket => {
+    socket.once('data', () => {
+      if (socket.servername === 'stall.test') { socket.write(`HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n` + body.slice(0, 1000)); return; }
+      socket.end(`HTTP/1.1 200 OK\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+    });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const opened = [];
+  const sockets = new Set();
+  const options = {
+    dial: (host) => new Promise(resolve => { opened.push(host); const s = net.connect(server.address().port, '127.0.0.1', () => resolve(s)); sockets.add(s); }),
+    tls: { ca: id.cert }, timeoutMs: 1500,
+    alias: host => host === 'blocked.test' ? 'alias.test' : null,
+  };
+  try {
+    assert.equal(await tryStrategy('open.test', '/', 'none', options), true);
+    assert.equal(await tryStrategy('stall.test', '/', 'none', options), false);
+    const routes = await pickRoutes(options, [{ host: 'open.test', path: '/' }, { host: 'blocked.test', path: '/' }, { host: 'stall.test', path: '/' }]);
+    assert.equal(routes.get('open.test'), 'none');
+    assert.equal(routes.get('stall.test'), null);
+    assert.equal(routes.get('blocked.test'), 'alias');
+    assert.ok(opened.includes('alias.test'));
+  } finally {
+    for (const s of sockets) s.destroy();
+    server.close();
+  }
+  assert.deepEqual(strategyCandidates('soundcloud.com'), ['none', 'alias', 'tlsrec', 'both', 'split']);
+  assert.deepEqual(strategyCandidates('a-v2.sndcdn.com'), ['none', 'tlsrec', 'both', 'split']);
+  assert.equal(routeGroup('wave.sndcdn.com'), 'a-v2.sndcdn.com');
+  assert.equal(routeGroup('secure.soundcloud.com'), 'api-v2.soundcloud.com');
+  assert.equal(routeGroup('cf.media-streaming.soundcloud.cloud'), 'playback.media-streaming.soundcloud.cloud');
+  assert.equal(routeGroup('www.soundcloud.com'), 'soundcloud.com');
+  assert.equal(routeGroup('example.com'), null);
 });
