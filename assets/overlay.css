@@ -2761,3 +2761,9 @@ html.sc-power-saver .sc-ambient-layer {
   color: var(--sc-text-muted);
   padding: 6px 0;
 }
+
+/* A toggle row already draws a line under itself; the section after it must not add a second one. */
+.sc-overlay-toggle + .sc-overlay-section {
+  border-top: 0;
+  margin-top: 4px;
+}
