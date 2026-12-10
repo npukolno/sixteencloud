@@ -18,9 +18,12 @@ export function getEqualizerOverlayHTML(): string {
   const ticks = [32, 125, 500, 2000, 8000, 16000].map((hz) => {
     const x = left + (right - left) * Math.log(hz / minHz) / Math.log(maxHz / minHz);
     const label = hz >= 1000 ? `${hz / 1000}k` : hz;
-    return `<path class="sc-eq-grid" d="M${x} ${top}V${bottom}"/>
-      <text x="${x}" y="108" text-anchor="middle">${label}</text>`;
-  }).join('');
+    return { grid: `<path class="sc-eq-grid" d="M${x} ${top}V${bottom}"/>`,
+      label: `<span class="sc-eq-axis sc-eq-axis-x" style="left:${(x / 360 * 100).toFixed(2)}%">${label}</span>` };
+  });
+  // The plot stretches to the panel width; labels live in HTML so they keep their size.
+  const yLabel = (id: string, y: number, text: string) =>
+    `<span class="sc-eq-axis sc-eq-axis-y"${id ? ` id="${id}"` : ''} style="top:${(y / 116 * 100).toFixed(2)}%">${text}</span>`;
 
   return `
     <div class="sc-overlay-header">
@@ -53,15 +56,16 @@ export function getEqualizerOverlayHTML(): string {
 
       <div class="sc-overlay-group" style="margin-top: 16px;">
         <span class="sc-overlay-label">${t('eq.bands')}</span>
-        <svg class="sc-eq-response" viewBox="0 0 360 116" role="img" aria-label="${t('eq.response')}">
-          ${ticks}
-          <path class="sc-eq-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/>
-          <path class="sc-eq-zero" d="M${left} ${middle}H${right}"/>
-          <text id="sc-eq-max" x="36" y="${top + 4}" text-anchor="end">+12</text>
-          <text x="36" y="${middle + 4}" text-anchor="end">0 dB</text>
-          <text id="sc-eq-min" x="36" y="${bottom + 4}" text-anchor="end">−12</text>
-          <path id="sc-eq-curve" class="sc-eq-curve sc-eq-bypassed" d="M${left} ${middle}H${right}"/>
-        </svg>
+        <div class="sc-eq-plot" role="img" aria-label="${t('eq.response')}">
+          <svg class="sc-eq-response" viewBox="0 0 360 116" preserveAspectRatio="none" aria-hidden="true">
+            ${ticks.map(tick => tick.grid).join('')}
+            <path class="sc-eq-grid" d="M${left} ${top}H${right}M${left} ${bottom}H${right}"/>
+            <path class="sc-eq-zero" d="M${left} ${middle}H${right}"/>
+            <path id="sc-eq-curve" class="sc-eq-curve sc-eq-bypassed" d="M${left} ${middle}H${right}"/>
+          </svg>
+          ${yLabel('sc-eq-max', top, '+12')}${yLabel('', middle, '0 dB')}${yLabel('sc-eq-min', bottom, '−12')}
+          ${ticks.map(tick => tick.label).join('')}
+        </div>
         <div class="sc-eq-bands" id="sc-eq-bands">
           ${sliders}
         </div>
