@@ -39,9 +39,13 @@ export function getImportOverlayHTML(): string {
 
       <div class="sc-overlay-group" id="sc-imp-results" hidden>
         <div class="sc-overlay-hint" id="sc-imp-counts"></div>
-        <label class="sc-overlay-hint" style="display: flex; gap: 6px; align-items: center;">
-          <input type="checkbox" id="sc-imp-issues"> ${t('import.only_issues')}
-        </label>
+        <div class="sc-overlay-toggle">
+          <span class="sc-overlay-toggle-label">${t('import.only_issues')}</span>
+          <label class="sc-overlay-switch">
+            <input type="checkbox" id="sc-imp-issues">
+            <span class="sc-overlay-switch-slider"></span>
+          </label>
+        </div>
         <ul id="sc-imp-list" style="list-style: none; margin: 8px 0; padding: 0; max-height: 46vh; overflow: auto;"></ul>
         <span class="sc-overlay-label">${t('import.sharing')}</span>
         <select class="sc-overlay-select" id="sc-imp-sharing">
@@ -178,9 +182,10 @@ export function getImportOverlayScript(): string {
             '<div style="display: flex; gap: 6px; align-items: center;"><span class="sc-overlay-status-dot ' + color + '" title="' + esc(_t('import.status_' + m.status)) + '"></span>' +
             '<span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="' + esc(line(m.source)) + '">' + esc(line(m.source)) +
             (m.source.durationMs ? ' <span style="opacity: .6">' + clock(m.source.durationMs) + '</span>' : '') + '</span>' +
-            '<button type="button" class="sc-overlay-btn-icon" data-open="' + i + '" title="' + esc(_t('import.open_track')) + '" aria-label="' + esc(_t('import.open_track')) + '">↗</button></div>' +
+            '<button type="button" class="sc-overlay-btn-icon" data-open="' + i + '" title="' + esc(_t('import.open_track')) + '" aria-label="' + esc(_t('import.open_track')) + '" data-sc-icon="open"></button></div>' +
             '<select class="sc-overlay-select" data-i="' + i + '" style="margin-top: 4px; width: 100%;">' + options + '</select></li>';
         }).join('');
+        if (window.__scIconify) window.__scIconify(list);
         updateCounts();
       }
       issues.addEventListener('change', renderMatches);

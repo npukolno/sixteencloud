@@ -369,3 +369,5 @@ paintLike(false);
 paintMute(1);
 paintText();
 document.addEventListener('visibilitychange', () => { lastTick = performance.now(); updateAnimation(); });
+
+if (/Linux/.test(navigator.platform)) document.documentElement.classList.add('linux');

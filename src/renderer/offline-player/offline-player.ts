@@ -11,6 +11,7 @@ declare global {
       setPinned(id: string, pinned: boolean): Promise<boolean>;
       retryConnection(): Promise<boolean>;
       enableAntiDpi(): Promise<boolean>;
+      windowAction(action: 'close' | 'minimize' | 'maximize'): Promise<void>;
     };
   }
 }
@@ -250,7 +251,10 @@ function paintTransport(): void {
 previous.innerHTML = svg(MINI_ICON_BODY.prev);
 next.innerHTML = svg(MINI_ICON_BODY.next);
 cover.innerHTML = svg(MINI_ICON_BODY.note);
-if (/Mac/.test(navigator.platform)) document.documentElement.classList.add('mac');
+for (const [id, action] of [['win-close', 'close'], ['win-min', 'minimize'], ['win-max', 'maximize']] as const) {
+  document.getElementById(id)?.addEventListener('click', () => void window.offlinePlayer.windowAction(action));
+}
+document.querySelector('.titlebar')?.addEventListener('dblclick', event => { if (!(event.target as Element).closest('.lights')) void window.offlinePlayer.windowAction('maximize'); });
 toggle.addEventListener('click', () => command('play-pause'));
 muteButton.addEventListener('click', () => command('mute'));
 seek.addEventListener('input', () => { seeking = true; fill(seek); elapsed.textContent = clock(Number(seek.value) / 1000 * (audio.duration || 0)); });

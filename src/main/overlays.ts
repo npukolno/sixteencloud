@@ -632,6 +632,7 @@ function getOverlayInitScript(): string {
           music: '<path d="M9 18V5l10-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="16" r="3"/>',
           list: '<path d="M4 6h16M4 12h16M4 18h16"/>',
           user: '<circle cx="12" cy="8" r="3"/><path d="M5 21a7 7 0 0 1 14 0"/>',
+          open: '<path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18.5 14v3a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h3"/>',
         };
         return '<svg class="sc-akar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">' + (paths[name] || paths.x) + '</svg>';
       };
