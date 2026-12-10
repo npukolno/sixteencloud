@@ -11,7 +11,7 @@
 // are bold strokes plus filled parts instead of hairlines.
 
 export type NavIconName =
-  | 'player' | 'lyrics' | 'lyricsync' | 'equalizer' | 'downloader' | 'offline' | 'history'
+  | 'player' | 'lyrics' | 'lyricsync' | 'equalizer' | 'downloader' | 'offline' | 'history' | 'import'
   | 'geo' | 'discord' | 'adblock' | 'key' | 'themes' | 'css' | 'settings';
 
 // Discord's mark, outlined (the filled brand glyph was the one icon that
@@ -23,6 +23,7 @@ const DISCORD_EYES =
   'M10.568 16.7031C9.00457 16.7031 7.72245 15.2436 7.72245 13.4662C7.72245 11.6889 8.97719 10.2268 10.568 10.2268C12.1588 10.2268 13.4409 11.6863 13.4135 13.4662C13.416 15.2436 12.1588 16.7031 10.568 16.7031ZM21.0837 16.7031C19.5203 16.7031 18.2382 15.2436 18.2382 13.4662C18.2382 11.6889 19.4929 10.2268 21.0837 10.2268C22.6745 10.2268 23.9566 11.6863 23.9292 13.4662C23.9292 15.2436 22.6745 16.7031 21.0837 16.7031Z';
 
 export const NAV_ICON_BODY: Record<NavIconName, string> = {
+  import: '<path d="M4 6.5h9M4 11h6M4 15.5h4"/><path d="M17 5v10.5m0 0-3.2-3.2m3.2 3.2 3.2-3.2"/><path d="M12.5 19.5h8"/>',
   // Rounded play button.
   player: '<circle cx="12" cy="12" r="9"/><path d="M10.2 8.6v6.8l5.4-3.4z"/>',
   // Beamed eighth notes.
