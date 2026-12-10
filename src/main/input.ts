@@ -1,7 +1,8 @@
 import { globalShortcut, type BrowserWindow } from 'electron';
 import { IPC_CHANNELS } from '../shared/constants';
 import { matchesCombo, resolveKeybinds, PAGE_KEYBIND_ACTIONS, type KeybindAction } from '../shared/keybinds';
-import { clickScript, pauseScript, scJs } from '../shared/sc-selectors';
+import { scJs } from '../shared/sc-selectors';
+import { dispatchPlayback, type Transport } from './playback';
 import { getStore } from './ipc';
 import { logWarn } from './logger';
 import { runInPage } from './page';
@@ -88,17 +89,17 @@ export function registerKeybinds(win: BrowserWindow, actions: { toggleMiniPlayer
 
 /** Hardware media keys, system-wide. */
 export function registerMediaKeys(win: BrowserWindow): void {
-  const bind = (accelerator: string, script: string) => {
+  const bind = (accelerator: string, command: Transport) => {
     try {
-      if (!globalShortcut.register(accelerator, () => run(win, script, accelerator))) {
+      if (!globalShortcut.register(accelerator, () => dispatchPlayback(win, command))) {
         logWarn(`[Keys] ${accelerator} is taken by another application`);
       }
     } catch (e: any) {
       logWarn(`[Keys] could not register ${accelerator}:`, e?.message);
     }
   };
-  bind('MediaPlayPause', clickScript('PLAY'));
-  bind('MediaNextTrack', clickScript('NEXT'));
-  bind('MediaPreviousTrack', clickScript('PREV'));
-  bind('MediaStop', pauseScript());
+  bind('MediaPlayPause', 'play-pause');
+  bind('MediaNextTrack', 'next');
+  bind('MediaPreviousTrack', 'prev');
+  bind('MediaStop', 'pause');
 }

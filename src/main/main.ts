@@ -7,7 +7,7 @@ import { setupOfflineCache } from './offline-cache';
 import { configureLinuxPaths, setupLinuxDesktopIntegration, destroyLinuxDesktopIntegration } from './linux-integration';
 import { setupWindowsTaskbar } from './windows-taskbar';
 import { CHROME_UA } from '../shared/constants';
-import { clickScript } from '../shared/sc-selectors';
+import { dispatchPlayback, setupPlayback } from './playback';
 import { logWarn } from './logger';
 import { runInPage } from './page';
 import { injectOverlaySystem } from './overlays';
@@ -111,14 +111,12 @@ app.whenReady().then(() => {
   void setupGeoBypass();
   setupAdblocker(win);
   pushPowerState = setupBatterySaver(win);
-  const clickInPage = (name: 'PLAY' | 'NEXT' | 'PREV') => () => {
-    if (!win.isDestroyed()) runInPage(win, clickScript(name)).catch((e: any) => logWarn('taskbar action error:', e?.message));
-  };
-  setupWindowsTaskbar(win, { previous: clickInPage('PREV'), playPause: clickInPage('PLAY'), next: clickInPage('NEXT') });
+  setupWindowsTaskbar(win, { previous: () => dispatchPlayback(win, 'prev'), playPause: () => dispatchPlayback(win, 'play-pause'), next: () => dispatchPlayback(win, 'next') });
   setupDiscordRPC(win);
   setupOfflineCache(win);
   setupLinuxDesktopIntegration(win);
   setupMiniPlayer(() => mainWindow);
+  setupPlayback(win);
   registerNavigation(win);
   registerKeybinds(win, { toggleMiniPlayer });
   registerMediaKeys(win);

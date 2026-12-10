@@ -11,6 +11,13 @@ export interface TrackInfo {
   trackId: string;
 }
 
+export interface PlayerSnapshot extends TrackInfo {
+  position: number;
+  isLiked: boolean;
+  volume: number;
+  playbackRate: number;
+}
+
 declare global {
   interface Window {
     __scEscapeHtml: (value: unknown) => string;
@@ -21,6 +28,7 @@ declare global {
     __scVizGetEnabled?: () => boolean;
     __scVizSetType?: (type: string) => void;
     __scVizGetType?: () => string;
+    __scPlayerState?: () => PlayerSnapshot;
   }
 }
 
