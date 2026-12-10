@@ -131,7 +131,9 @@ async function stopProxy(): Promise<void> {
  * Chromium cannot send to SOCKS5 proxies (and has nobody to ask for HTTP ones).
  * With anti-DPI on, the ClientHello is split before it enters the proxy.
  */
-function startBridge(proxyUrl: string, strategy: (host: string) => Strategy = strategyFor): Promise<AntiDpiProxy> {
+// A user proxy is the bypass itself: by default the bridge only carries bytes. Splitting or
+// re-encrypting on top of a slow residential proxy broke handshakes and slowed every page.
+function startBridge(proxyUrl: string, strategy: (host: string) => Strategy = () => 'none'): Promise<AntiDpiProxy> {
   return startAntiDpiProxy({
     resolve: resolveForProxy,
     strategy,
@@ -194,7 +196,8 @@ async function apply(): Promise<void> {
   const net = settings();
   app.configureHostResolver({ secureDnsMode: net.dohMode, secureDnsServers: dohServers(net) });
   const config = await proxyConfig(net);
-  if (net.antiDpi && net.antiDpiMethod === 'auto' && Date.now() - routesAt > ROUTE_TTL_MS) void refreshRoutes();
+  const geoOn = !!(getStore()?.get('geoBypass')?.enabled && getStore()?.get('geoBypass')?.proxyUrl);
+  if (!geoOn && net.antiDpi && net.antiDpiMethod === 'auto' && Date.now() - routesAt > ROUTE_TTL_MS) void refreshRoutes();
   const key = JSON.stringify(config);
   if (key === appliedProxy) return;
   const first = !appliedProxy;
@@ -302,7 +305,7 @@ export async function testNetwork(): Promise<NetworkTestResult> {
   const temporary = !via && !proxy;
   if (settings().antiDpiMethod === 'auto') await refreshRoutes();
   const plain = via ? await startBridge(via, () => 'none') : null;
-  const tunnel = via ? await startBridge(via) : await ensureProxy();
+  const tunnel = via ? await startBridge(via, strategyFor) : await ensureProxy();
   try {
     const [direct, antiDpi] = await Promise.all([
       probeAll(plain ? bridgeRoute(plain.port) : { mode: 'direct' }),
