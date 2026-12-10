@@ -22,8 +22,8 @@ function load(name: PageScript): string | null {
   }
 }
 
-export function injectPageScript(win: BrowserWindow, name: PageScript): void {
+export async function injectPageScript(win: BrowserWindow, name: PageScript): Promise<void> {
   const code = load(name);
   if (!code || win.isDestroyed()) return;
-  runInPage(win, code).catch((e: any) => logWarn(`[Page] ${name} inject error:`, e?.message));
+  await runInPage(win, code).catch((e: any) => logWarn(`[Page] ${name} inject error:`, e?.message));
 }

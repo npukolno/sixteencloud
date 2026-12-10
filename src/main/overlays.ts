@@ -2,7 +2,7 @@
 // its panels, the first-launch tour. Built as HTML/JS strings and injected on
 // every page load (see injectPage in main.ts).
 import { navIconSvg, type NavIconName } from '../shared/icons';
-import type { BrowserWindow } from 'electron';
+import { ipcMain, type BrowserWindow } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { setLanguage, t } from '../shared/i18n';
@@ -29,6 +29,40 @@ import { getDynamicAccentScript } from '../renderer/overlays/dynamic-accent';
 import { getSearchPlusScript } from '../renderer/overlays/search-plus';
 import { getExtrasScripts } from '../renderer/overlays/extras';
 import { getPlayerToolsOverlayHTML, getPlayerToolsOverlayScript } from '../renderer/overlays/player-tools';
+import { IPC_CHANNELS } from '../shared/constants';
+import { isTrustedSoundCloudUrl } from '../shared/security';
+import { assertMainRenderer } from './ipc/guard';
+import { injectPageScript } from './page-scripts';
+
+const lazyPanels = new Map([
+  ['auth-token', { html: getAuthTokenOverlayHTML, script: getAuthTokenOverlayScript }],
+  ['downloader', { html: getDownloaderOverlayHTML, script: getDownloaderOverlayScript }],
+  ['discord-rp', { html: getDiscordRpOverlayHTML, script: getDiscordRpOverlayScript }],
+  ['offline-cache', { html: getOfflineOverlayHTML, script: getOfflineOverlayScript }],
+]);
+let overlayCSS: string | undefined;
+
+export function setupOverlayIPC(win: BrowserWindow): void {
+  ipcMain.handle(IPC_CHANNELS.OVERLAY_LOAD_PANEL, async (event, id: unknown) => {
+    assertMainRenderer(event, win);
+    const frame = event.senderFrame;
+    if (!frame || frame !== win.webContents.mainFrame || !isTrustedSoundCloudUrl(frame.url) || typeof id !== 'string') return;
+    if (id === 'lyricsync') {
+      await injectPageScript(win, 'lyricsync');
+      return;
+    }
+    const renderer = lazyPanels.get(id);
+    if (!renderer) return;
+    const selector = `[data-overlay="${id}"]`;
+    await frame.executeJavaScript(`(function() {
+      var panel = document.querySelector(${JSON.stringify(selector)});
+      if (!panel || panel.dataset.filled) return;
+      panel.innerHTML = ${JSON.stringify(renderer.html())};
+      ${renderer.script()}
+      panel.dataset.filled = 'true';
+    })();`);
+  });
+}
 
 export function injectOverlaySystem(win: BrowserWindow): void {
   // Initialize language from store before generating any overlay HTML
@@ -38,23 +72,11 @@ export function injectOverlaySystem(win: BrowserWindow): void {
     if (lang) setLanguage(lang);
   }
 
-  // Inject overlay CSS via insertCSS
-  const cssPath = path.join(__dirname, '../../assets/overlay.css');
-  try {
-    const css = fs.readFileSync(cssPath, 'utf-8');
-    win.webContents.insertCSS(css);
-  } catch (e: any) {
-    logWarn('Could not load overlay CSS:', e?.message);
-  }
-
-  // Bundled Google Sans (inlined as base64 so it works from the https page).
-  const fontsPath = path.join(__dirname, '../../assets/fonts.css');
-  try {
-    const fontsCss = fs.readFileSync(fontsPath, 'utf-8');
-    win.webContents.insertCSS(fontsCss);
-  } catch (e: any) {
-    logWarn('Could not load bundled fonts:', e?.message);
-  }
+  overlayCSS ??= ['overlay.css', 'fonts.css'].map(name => {
+    try { return fs.readFileSync(path.join(__dirname, '../../assets', name), 'utf8'); }
+    catch (err) { logWarn('Could not read overlay stylesheet:', name, String(err)); return ''; }
+  }).join('\n');
+  void win.webContents.insertCSS(overlayCSS).catch(err => logWarn('Could not inject overlay CSS:', String(err)));
 
   // Inject ad-block CSS
   injectAdBlockCSS(win);
@@ -749,6 +771,7 @@ function getOverlayInitScript(): string {
       queueRailLayout();
 
       var currentSection = null;
+      var lazyPanels = ${JSON.stringify([...lazyPanels.keys(), 'lyricsync'])};
       var navItems = rail.querySelectorAll('.sc-nav-item');
       var panels = container.querySelectorAll('.sc-overlay-panel');
       var windowTitle = container.querySelector('#sc-window-title');
@@ -771,7 +794,16 @@ function getOverlayInitScript(): string {
           n.setAttribute('aria-pressed', selected ? 'true' : 'false');
         });
         panels.forEach(function(p) {
-          p.classList.toggle('active', p.getAttribute('data-overlay') === id);
+          var selected = p.getAttribute('data-overlay') === id;
+          p.classList.toggle('active', selected);
+          if (selected && lazyPanels.includes(id) && !p.dataset.requested && window.sixteenCloud) {
+            p.dataset.requested = 'true';
+            p.setAttribute('aria-busy', 'true');
+            window.sixteenCloud.loadOverlayPanel(id).catch(function(e) {
+              delete p.dataset.requested;
+              console.warn('[SixteenCloud] Could not load panel', id, e);
+            }).finally(function() { p.removeAttribute('aria-busy'); });
+          }
         });
         var label = sectionLabel(id);
         if (windowTitle && label) windowTitle.textContent = label;
@@ -870,20 +902,14 @@ function getOverlayInitScript(): string {
 function injectOverlayPanels(win: BrowserWindow): void {
   const panels: Record<string, { html: string; script: string }> = {
     'geo-bypass': { html: getGeoBypassOverlayHTML(), script: getGeoBypassOverlayScript() },
-    'discord-rp': { html: getDiscordRpOverlayHTML(), script: getDiscordRpOverlayScript() },
     'adblocker': { html: getAdblockerOverlayHTML(), script: getAdblockerOverlayScript() },
-    'auth-token': { html: getAuthTokenOverlayHTML(), script: getAuthTokenOverlayScript() },
-    'downloader': { html: getDownloaderOverlayHTML(), script: getDownloaderOverlayScript() },
     'settings': { html: getSettingsOverlayHTML(), script: getSettingsOverlayScript() },
     'history': { html: getHistoryOverlayHTML(), script: getHistoryOverlayScript() },
     'lyrics': { html: getLyricsOverlayHTML(), script: getLyricsOverlayScript() },
-    // Filled by the lyricsync page script (src/renderer/page/lyricsync.ts).
-    'lyricsync': { html: '', script: '' },
     'equalizer': { html: getEqualizerOverlayHTML(), script: getEqualizerOverlayScript() },
     'player': { html: getPlayerToolsOverlayHTML(), script: getPlayerToolsOverlayScript() },
     'themes': { html: getThemesOverlayHTML(), script: getThemesOverlayScript() },
     'custom-css': { html: getCustomCssOverlayHTML(), script: getCustomCssOverlayScript() },
-    'offline-cache': { html: getOfflineOverlayHTML(), script: getOfflineOverlayScript() },
   };
 
   // Fill all panels and initialize their scripts in one renderer roundtrip.
