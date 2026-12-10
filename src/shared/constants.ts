@@ -261,6 +261,8 @@ export const IPC_CHANNELS = {
   IMPORT_CANCEL: 'import:cancel',
   IMPORT_CREATE: 'import:create',
   IMPORT_ACCOUNTS: 'import:accounts',
+  IMPORT_READING: 'import:reading',
+  IMPORT_NOTICE: 'import:notice',
   IMPORT_ACCOUNTS_CHANGED: 'import:accounts-changed',
   IMPORT_ACCOUNT_OPEN: 'import:account-open',
   IMPORT_ACCOUNT_LOGOUT: 'import:account-logout',

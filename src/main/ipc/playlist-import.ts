@@ -256,8 +256,11 @@ const COLLECT_SCRIPT = `(async function(scroll) {
   }
   if (scroll) {
     var still = 0, last = -1;
-    for (var i = 0; i < 400 && still < 8 && found.size < ${MAX_IMPORT_TRACKS}; i++) {
-      var scrollers = Array.from(document.querySelectorAll('*')).filter(function(el) { return el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY); });
+    // Finding scroll containers walks the whole DOM, so it runs every tenth step; the whole read stops after 75 s.
+    var scrollers = [], startedAt = Date.now();
+    for (var i = 0; i < 400 && still < 8 && found.size < ${MAX_IMPORT_TRACKS} && Date.now() - startedAt < 75000; i++) {
+      window.__scImportFound = found.size;
+      if (i % 10 === 0) scrollers = Array.from(document.querySelectorAll('*')).filter(function(el) { return el.scrollHeight > el.clientHeight + 200 && /(auto|scroll)/.test(getComputedStyle(el).overflowY); });
       scrollers.concat([document.scrollingElement]).forEach(function(el) { if (el) el.scrollTop += Math.max(250, el.clientHeight * 0.45); });
       // Rows past the first page arrive as placeholders and fill in after a fetch.
       for (var settle = 0; settle < 12; settle++) {
@@ -422,6 +425,13 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
       importWindow = await prepareWindow(true);
       importWindow.on('closed', () => { importWindow = null; notifyAccounts(); });
       importWindow.webContents.on('did-navigate', notifyAccounts);
+      // Google refuses sign-in in embedded browsers; say so in the panel instead of leaving the user on its error page.
+      importWindow.webContents.on('did-navigate', (_event, url) => {
+        try {
+          const page = new URL(url);
+          if (page.hostname === 'accounts.google.com' && /rejected/i.test(page.pathname)) safeSend(mainWindow, IPC_CHANNELS.IMPORT_NOTICE, 'google_rejected');
+        } catch { /* not a URL */ }
+      });
     }
     importWindow.show();
     importWindow.focus();
@@ -472,11 +482,18 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
   ipcMain.handle(IPC_CHANNELS.IMPORT_FROM_WINDOW, async (event) => {
     assertMainRenderer(event, mainWindow);
     if (!importWindow || importWindow.isDestroyed()) return { error: 'Open the playlist window first', code: 'needs-window' };
+    // Report how many tracks the page reader has found so far.
+    const win = importWindow;
+    const ticker = setInterval(() => {
+      if (win.isDestroyed()) return;
+      void win.webContents.executeJavaScript('window.__scImportFound || 0', false)
+        .then(found => safeSend(mainWindow, IPC_CHANNELS.IMPORT_READING, Number(found) || 0)).catch(() => {});
+    }, 1000);
     try {
-      const parsed = await extractFromWindow(importWindow, true);
-      if (!parsed) return { error: 'No tracks were found on the open page', code: 'empty' };
-      return { service: detectSource(importWindow.webContents.getURL())?.service || 'web', playlists: [parsed] };
-    } catch (error) { return errorResult(error); }
+      const parsed = await extractFromWindow(win, true);
+      if (!parsed) return { error: 'No tracks were found on the open page', code: 'no-tracks' };
+      return { service: detectSource(win.webContents.getURL())?.service || 'web', playlists: [parsed] };
+    } catch (error) { return errorResult(error); } finally { clearInterval(ticker); }
   });
 
   ipcMain.handle(IPC_CHANNELS.IMPORT_MATCH, async (event, raw: unknown) => {
