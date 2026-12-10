@@ -464,6 +464,21 @@ const en: Record<string, string> = {
   'offline.cached_tracks': 'Cached Tracks',
   'offline.clear_all': 'Clear All',
   'offline.no_cached': 'No cached tracks',
+  'offline.open_player': 'Open offline player',
+  'offline.play': 'Play offline',
+  'offline.previous': 'Previous',
+  'offline.next': 'Next',
+  'offline.play_error': 'Could not load the saved audio.',
+  'offline.play_prompt': 'Select a track to play',
+  'offline.search': 'Search saved tracks',
+  'offline.no_results': 'No saved tracks match your search.',
+  'offline.pin': 'Keep offline',
+  'offline.unpin': 'Allow cache eviction',
+  'offline.pinned': 'Kept offline',
+  'offline.network_unavailable': 'Could not connect to SoundCloud. You can play saved tracks here.',
+  'offline.reconnect': 'Retry connection',
+  'offline.reconnecting': 'Connecting…',
+  'offline.reconnect_failed': 'SoundCloud is still unavailable.',
   'offline.status_text': '{count} tracks cached ({size} / {max} MB)',
 
   // Common
@@ -961,6 +976,21 @@ const ru: Record<string, string> = {
   'offline.cached_tracks': 'Кэшированные треки',
   'offline.clear_all': 'Очистить всё',
   'offline.no_cached': 'Нет кэшированных треков',
+  'offline.open_player': 'Открыть офлайн-плеер',
+  'offline.play': 'Играть офлайн',
+  'offline.previous': 'Предыдущий',
+  'offline.next': 'Следующий',
+  'offline.play_error': 'Не удалось загрузить сохранённое аудио.',
+  'offline.play_prompt': 'Выберите трек для воспроизведения',
+  'offline.search': 'Поиск сохранённых треков',
+  'offline.no_results': 'По запросу ничего не найдено.',
+  'offline.pin': 'Закрепить офлайн',
+  'offline.unpin': 'Разрешить удаление из кэша',
+  'offline.pinned': 'Закреплено офлайн',
+  'offline.network_unavailable': 'Не удалось подключиться к SoundCloud. Здесь можно включить сохранённые треки.',
+  'offline.reconnect': 'Повторить подключение',
+  'offline.reconnecting': 'Подключение…',
+  'offline.reconnect_failed': 'SoundCloud пока недоступен.',
   'offline.status_text': '{count} треков ({size} / {max} МБ)',
 
   // Common
@@ -1003,6 +1033,9 @@ export function setLanguage(lang: Language): void {
   currentLanguage = lang;
 }
 
+export function getLanguage(): Language {
+  return currentLanguage;
+}
 
 export function t(key: string, params?: Record<string, string>): string {
   let text = dictionaries[currentLanguage][key] || dictionaries['en'][key] || key;

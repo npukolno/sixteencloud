@@ -7,6 +7,6 @@
     "declaration": false,
     "declarationMap": false
   },
-  "include": ["src/renderer/mini-player/**/*", "src/renderer/page/**/*"],
+  "include": ["src/renderer/mini-player/**/*", "src/renderer/offline-player/**/*", "src/renderer/page/**/*"],
   "exclude": []
 }

@@ -11,7 +11,7 @@ export function setMiniPlayerToggle(fn: () => void): void {
   _toggleMiniPlayer = fn;
 }
 
-export function createTray(mainWindow: BrowserWindow): Tray {
+export function createTray(mainWindow: BrowserWindow, openOfflinePlayer: () => void): Tray {
   const iconPath = path.join(__dirname, '../../assets/icons/icon.png');
   let icon: NativeImage;
   try {
@@ -44,6 +44,7 @@ export function createTray(mainWindow: BrowserWindow): Tray {
         if (_toggleMiniPlayer) _toggleMiniPlayer();
       },
     },
+    { label: t('offline.title'), click: openOfflinePlayer },
     { type: 'separator' },
     {
       label: t('tray.play_pause'),

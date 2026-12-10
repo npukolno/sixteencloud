@@ -15,6 +15,7 @@ const out = (...p) => path.join(root, 'dist/renderer', ...p);
 const bundles = [
   // Mini-player window: index.html + its script.
   { entry: 'src/renderer/mini-player/mini-player.ts', outfile: out('mini-player/mini-player.js'), copy: ['src/renderer/mini-player/index.html'] },
+  { entry: 'src/renderer/offline-player/offline-player.ts', outfile: out('offline-player/offline-player.js'), copy: ['src/renderer/offline-player/index.html'] },
 ];
 
 // Page scripts injected into SoundCloud (src/renderer/page/<name>.ts → dist/renderer/page/<name>.js).
