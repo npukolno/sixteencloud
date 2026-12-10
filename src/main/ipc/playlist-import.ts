@@ -233,6 +233,23 @@ const COLLECT_SCRIPT = `(async function(scroll) {
       var artist = artistsIn(row);
       if (artist) add(text(link), artist, rowClock(row));
     });
+    // Grid rows (Deezer, Apple Music, YouTube Music...): any row with an artist link; the title is the
+    // title-marked cell, or the first text in the row that is not the artist, a number or a duration.
+    document.querySelectorAll('[role="row"], [data-testid*="row" i], tr').forEach(function(row) {
+      var artist = artistsIn(row);
+      if (!artist || row.querySelectorAll('a[href*="/artist/"]').length > 12) return;
+      var titleEl = row.querySelector('[data-testid*="title" i], ' + TRACK_LINKS);
+      var title = titleEl ? text(titleEl) : '';
+      if (!title) {
+        var leaf = Array.from(row.querySelectorAll('span, div, a, p')).find(function(el) {
+          if (el.children.length || el.closest('a[href*="/artist/"]')) return false;
+          var value = text(el);
+          return value && !clock(value) && !/^[0-9]+$/.test(value);
+        });
+        title = leaf ? text(leaf) : '';
+      }
+      if (title && title !== artist) add(title, artist, rowClock(row));
+    });
     document.querySelectorAll('[data-audio]').forEach(function(row) {
       try { var a = JSON.parse(row.getAttribute('data-audio')); add(a[3], a[4], (+a[5] || 0) * 1000); } catch (e) {}
     });
