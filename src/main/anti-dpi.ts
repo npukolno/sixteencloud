@@ -3,19 +3,32 @@
 // does not recognise the connection. No electron imports: name resolution is
 // injected, so the tests can run it under plain node.
 import net from 'net';
+import tls from 'tls';
 import { setTimeout as delay } from 'timers/promises';
-import { splitClientHello, type DesyncMethod } from '../shared/network';
+import { sniAlias, splitClientHello, type DesyncMethod } from '../shared/network';
 
 export interface AntiDpiOptions {
   /** Resolve a host name to addresses, preferred first. */
   resolve: (host: string) => Promise<string[]>;
-  method: () => DesyncMethod;
+  /** 'none' tunnels without touching the ClientHello (plain proxy bridge). */
+  method: () => DesyncMethod | 'none';
+  /** Open the upstream connection another way (e.g. through the user's SOCKS5 proxy). */
+  connect?: (host: string, port: number) => Promise<net.Socket>;
   log?: (message: string) => void;
+  /**
+   * Certificate the alias tunnel shows to Chromium for aliased hosts (the app
+   * trusts it by fingerprint). Without it, aliased hosts fall back to a plain tunnel.
+   */
+  identity?: { key: string; cert: string };
   /** Tests only: let the tunnel reach loopback addresses. */
   allowLoopback?: boolean;
+  /** Tests only: extra options for the upstream TLS connection of the alias tunnel. */
+  upstreamTls?: tls.ConnectionOptions;
+  /** Tests only: alias lookup (defaults to SNI_ALIASES). */
+  alias?: (host: string) => string | null;
 }
 
-export interface AntiDpiStats { connections: number; split: number; failed: number }
+export interface AntiDpiStats { connections: number; split: number; aliased: number; failed: number }
 
 export interface AntiDpiProxy {
   readonly port: number;
@@ -78,13 +91,47 @@ function write(socket: net.Socket, chunk: Uint8Array): Promise<void> {
 
 export function startAntiDpiProxy(options: AntiDpiOptions): Promise<AntiDpiProxy> {
   const sockets = new Set<net.Socket>();
-  const stats: AntiDpiStats = { connections: 0, split: 0, failed: 0 };
+  const stats: AntiDpiStats = { connections: 0, split: 0, aliased: 0, failed: 0 };
   const track = (socket: net.Socket) => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); };
 
-  async function tunnel(client: net.Socket, host: string, port: number, rest: Buffer): Promise<void> {
+  async function dial(host: string, port: number): Promise<net.Socket> {
+    if (options.connect) return options.connect(host, port);
     const addresses = net.isIP(host) ? [host] : await options.resolve(host);
     if (!addresses.length || (!options.allowLoopback && addresses.some(isLoopback))) throw new Error(`refused ${host}`);
-    const upstream = await connectFirst(addresses, port);
+    return connectFirst(addresses, port);
+  }
+
+  /**
+   * Terminate Chromium's TLS locally and open a new TLS connection that names
+   * the alias in its handshake. The HTTP bytes (with the real Host header)
+   * are relayed unchanged, inside encryption on both sides.
+   */
+  async function aliasTunnel(client: net.Socket, aliasHost: string, port: number, identity: { key: string; cert: string }): Promise<void> {
+    const raw = await dial(aliasHost, port);
+    track(raw);
+    const upstream = tls.connect({ ...options.upstreamTls, socket: raw, servername: aliasHost, ALPNProtocols: ['http/1.1'] });
+    const close = () => { client.destroy(); raw.destroy(); upstream.destroy(); };
+    upstream.on('error', close);
+    upstream.on('close', close);
+    client.on('close', close);
+    await new Promise<void>((resolve, reject) => { upstream.once('secureConnect', () => resolve()); upstream.once('error', reject); });
+    if (client.destroyed) { close(); return; }
+    client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+    const front = new tls.TLSSocket(client, { isServer: true, key: identity.key, cert: identity.cert, ALPNProtocols: ['http/1.1'] });
+    front.on('error', close);
+    front.on('close', close);
+    stats.aliased++;
+    client.resume();
+    front.pipe(upstream);
+    upstream.pipe(front);
+  }
+
+  async function tunnel(client: net.Socket, host: string, port: number, rest: Buffer): Promise<void> {
+    if (!options.allowLoopback && (isLoopback(host) || host === 'localhost')) throw new Error(`refused ${host}`);
+    const method = options.method();
+    const aliasHost = method === 'alias' && options.identity && port === 443 && !rest.length ? (options.alias ?? sniAlias)(host) : null;
+    if (aliasHost) return aliasTunnel(client, aliasHost, port, options.identity!);
+    const upstream = await dial(host, port);
     track(upstream);
     const close = () => { client.destroy(); upstream.destroy(); };
     upstream.on('error', close);
@@ -94,7 +141,7 @@ export function startAntiDpiProxy(options: AntiDpiOptions): Promise<AntiDpiProxy
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
     const hello = await readHello(client, rest);
     upstream.setNoDelay(true);
-    const chunks = hello[0] === 0x16 ? splitClientHello(hello, options.method()) : [hello];
+    const chunks = hello[0] === 0x16 && method !== 'none' && method !== 'alias' ? splitClientHello(hello, method) : [hello];
     if (chunks.length > 1 || chunks[0] !== hello) stats.split++;
     for (let i = 0; i < chunks.length; i++) {
       if (chunks[i].length) await write(upstream, chunks[i]);

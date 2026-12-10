@@ -1,13 +1,19 @@
 import { app, ipcMain, session, type BrowserWindow, type Session } from 'electron';
 import { CHROME_UA, IPC_CHANNELS } from '../shared/constants';
-import { antiDpiPacScript, dohServers, normalizeNetworkSettings, type NetworkSettings } from '../shared/network';
+import { SNI_ALIASES, antiDpiPacScript, dohServers, normalizeNetworkSettings, type NetworkSettings } from '../shared/network';
 import { startAntiDpiProxy, type AntiDpiProxy } from './anti-dpi';
+import { dialThroughProxy, proxyNeedsBridge } from './upstream';
+import { createLocalIdentity, type LocalIdentity } from './self-signed';
 import { assertMainRenderer } from './ipc/guard';
 import { getStore } from './ipc/store';
 import { logInfo, logWarn } from './logger';
+import { eFetch, readResponseBuffer } from './ipc/net';
+import { resolveTrackStream } from './ipc/soundcloud-api';
 
 /** Hosts the connection check probes: the site, its static assets and the audio CDN. */
 const PROBE_URLS = ['https://soundcloud.com/', 'https://a-v2.sndcdn.com/', 'https://playback.media-streaming.soundcloud.cloud/'];
+/** A long-standing public track for the playback check. */
+const AUDIO_PROBE_TRACK = 'https://soundcloud.com/forss/flickermood';
 
 let proxy: AntiDpiProxy | null = null;
 let proxyStarting: Promise<AntiDpiProxy> | null = null;
@@ -15,6 +21,25 @@ let applying: Promise<void> = Promise.resolve();
 let appliedProxy = '';
 let appliedConfig: Electron.ProxyConfig = { mode: 'system' };
 let proxyInUse = false;
+let bridge: { url: string; proxy: AntiDpiProxy } | null = null;
+
+let identity: LocalIdentity | null = null;
+const trusted = new WeakSet<Session>();
+
+/** The alias tunnel's certificate, created on first use and trusted in our sessions by fingerprint only. */
+function localIdentity(): LocalIdentity {
+  identity ??= createLocalIdentity(Object.keys(SNI_ALIASES));
+  return identity;
+}
+
+function trustLocalIdentity(ses: Session): void {
+  if (trusted.has(ses)) return;
+  trusted.add(ses);
+  ses.setCertificateVerifyProc((request, callback) => {
+    const ours = !!identity && Object.hasOwn(SNI_ALIASES, request.hostname) && request.certificate.fingerprint === identity.fingerprint;
+    callback(ours ? 0 : -3);
+  });
+}
 
 function settings(): NetworkSettings {
   return normalizeNetworkSettings(getStore()?.get('network'));
@@ -30,6 +55,7 @@ function ensureProxy(): Promise<AntiDpiProxy> {
   proxyStarting ??= startAntiDpiProxy({
     resolve: resolveForProxy,
     method: () => settings().antiDpiMethod,
+    identity: localIdentity(),
     log: message => logWarn(message),
   }).then(started => {
     proxy = started;
@@ -45,6 +71,38 @@ async function stopProxy(): Promise<void> {
   if (running) await running.close();
 }
 
+/**
+ * Local CONNECT bridge to a proxy that needs a username and password, which
+ * Chromium cannot send to SOCKS5 proxies (and has nobody to ask for HTTP ones).
+ * With anti-DPI on, the ClientHello is split before it enters the proxy.
+ */
+function startBridge(proxyUrl: string, method = () => settings().antiDpi ? settings().antiDpiMethod : 'none' as const): Promise<AntiDpiProxy> {
+  return startAntiDpiProxy({
+    resolve: resolveForProxy,
+    method,
+    connect: (host, port) => dialThroughProxy(proxyUrl, host, port),
+    identity: localIdentity(),
+    log: message => logWarn(message),
+  });
+}
+
+async function stopBridge(): Promise<void> {
+  const running = bridge;
+  bridge = null;
+  if (running) await running.proxy.close();
+}
+
+function bridgeRoute(port: number): Electron.ProxyConfig {
+  return { mode: 'fixed_servers', proxyRules: `https=127.0.0.1:${port}`, proxyBypassRules: '<local>' };
+}
+
+/** Run `use` with a route through `proxyUrl` that Chromium can use, bridging when needed. */
+export async function withProxyRoute<T>(proxyUrl: string, use: (config: Electron.ProxyConfig) => Promise<T>): Promise<T> {
+  if (!proxyNeedsBridge(proxyUrl)) return use({ mode: 'fixed_servers', proxyRules: proxyUrl });
+  const temporary = await startBridge(proxyUrl);
+  try { return await use(bridgeRoute(temporary.port)); } finally { await temporary.close(); }
+}
+
 function pacUrl(port: number): string {
   return `data:application/x-ns-proxy-autoconfig;base64,${Buffer.from(antiDpiPacScript(port)).toString('base64')}`;
 }
@@ -55,8 +113,17 @@ async function proxyConfig(net: NetworkSettings): Promise<Electron.ProxyConfig> 
   proxyInUse = !(geo?.enabled && geo.proxyUrl) && net.antiDpi;
   if (geo?.enabled && geo.proxyUrl) {
     await stopProxy();
-    return { mode: 'fixed_servers', proxyRules: geo.proxyUrl };
+    if (!proxyNeedsBridge(geo.proxyUrl)) {
+      await stopBridge();
+      return { mode: 'fixed_servers', proxyRules: geo.proxyUrl };
+    }
+    if (bridge?.url !== geo.proxyUrl) {
+      await stopBridge();
+      bridge = { url: geo.proxyUrl, proxy: await startBridge(geo.proxyUrl) };
+    }
+    return bridgeRoute(bridge.proxy.port);
   }
+  await stopBridge();
   if (!net.antiDpi) {
     await stopProxy();
     return { mode: 'system' };
@@ -76,6 +143,7 @@ async function apply(): Promise<void> {
   const first = !appliedProxy;
   appliedProxy = key;
   appliedConfig = config;
+  trustLocalIdentity(session.defaultSession);
   await session.defaultSession.setProxy(config);
   if (!first) await session.defaultSession.closeAllConnections();
   logInfo(`[Network] DNS ${net.dohMode}, route ${config.mode}${net.antiDpi ? ` (anti-DPI ${net.antiDpiMethod}, ${net.antiDpiScope})` : ''}`);
@@ -90,6 +158,7 @@ export function applyNetworkSettings(): Promise<void> {
 /** Route another session (e.g. the import window) the same way as the main one. */
 export async function routeLikeMain(ses: Session): Promise<void> {
   await applying;
+  trustLocalIdentity(ses);
   await ses.setProxy(appliedConfig);
 }
 
@@ -104,22 +173,47 @@ export async function enableAntiDpi(): Promise<void> {
 
 interface Probe { url: string; ok: boolean; ms: number; status?: number; error?: string }
 
-async function probe(ses: Session, url: string): Promise<Probe> {
+/**
+ * GET the whole body: some providers let the handshake and the first ~16 KB
+ * through and then stall the connection, which a HEAD request would miss.
+ */
+async function probe(ses: Session, url: string, fetcher: (u: string, init: RequestInit) => Promise<Response> = (u, init) => ses.fetch(u, init)): Promise<Probe> {
   const started = Date.now();
+  let status: number | undefined;
   try {
-    const response = await ses.fetch(url, {
-      method: 'HEAD', redirect: 'manual', cache: 'no-store',
-      headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(10_000),
+    const response = await fetcher(url, {
+      redirect: 'manual', cache: 'no-store', headers: { 'User-Agent': CHROME_UA }, signal: AbortSignal.timeout(15_000),
     });
-    return { url, ok: true, ms: Date.now() - started, status: response.status };
+    status = response.status;
+    await readResponseBuffer(response, 4 * 1024 * 1024);
+    return { url, ok: true, ms: Date.now() - started, status };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return { url, ok: false, ms: Date.now() - started, error: /net::[A-Z_]+/.exec(message)?.[0] || message.slice(0, 120) };
+    const code = status ? 'stalled' : /net::[A-Z_]+/.exec(message)?.[0] || (/timeout|aborted/i.test(message) ? 'timeout' : message.slice(0, 120));
+    return { url, ok: false, ms: Date.now() - started, status, error: code };
+  }
+}
+
+/** Resolve a public track and download its playlist and first audio segment the way the player does. */
+async function probeAudio(): Promise<Probe> {
+  const started = Date.now();
+  try {
+    const { audioUrl } = await resolveTrackStream(AUDIO_PROBE_TRACK);
+    const playlist = await probe(session.defaultSession, audioUrl, eFetch);
+    if (!playlist.ok) return { ...playlist, url: audioUrl };
+    const text = await (await eFetch(audioUrl, { signal: AbortSignal.timeout(15_000) })).text();
+    const first = text.split('\n').find(line => line && !line.startsWith('#'));
+    if (!first) return { url: audioUrl, ok: false, ms: Date.now() - started, error: 'empty playlist' };
+    const segment = await probe(session.defaultSession, new URL(first, audioUrl).href, eFetch);
+    return { ...segment, ms: Date.now() - started };
+  } catch (error) {
+    return { url: AUDIO_PROBE_TRACK, ok: false, ms: Date.now() - started, error: error instanceof Error ? error.message.slice(0, 120) : String(error) };
   }
 }
 
 async function probeAll(config: Electron.ProxyConfig): Promise<Probe[]> {
   const ses = session.fromPartition(`network-test-${Date.now()}-${Math.random().toString(36).slice(2)}`, { cache: false });
+  trustLocalIdentity(ses);
   try {
     await ses.setProxy(config);
     return await Promise.all(PROBE_URLS.map(url => probe(ses, url)));
@@ -133,6 +227,8 @@ export interface NetworkTestResult {
   dns: { ok: boolean; ms: number; address?: string; error?: string };
   direct: Probe[];
   antiDpi: Probe[];
+  /** Playback through the route the app uses right now. */
+  audio: Probe;
 }
 
 export async function testNetwork(): Promise<NetworkTestResult> {
@@ -141,16 +237,21 @@ export async function testNetwork(): Promise<NetworkTestResult> {
   const dns = await session.defaultSession.resolveHost('soundcloud.com', { cacheUsage: 'disallowed' })
     .then(({ endpoints }) => ({ ok: endpoints.length > 0, ms: Date.now() - started, address: endpoints[0]?.address }))
     .catch((error: unknown) => ({ ok: false, ms: Date.now() - started, error: /net::[A-Z_]+/.exec(String(error))?.[0] || String(error).slice(0, 120) }));
-  const temporary = !proxy;
-  const { port } = await ensureProxy();
+  // With a geo proxy on, both routes go through it, so the comparison shows what the proxy's network does.
+  const geo = getStore()?.get('geoBypass');
+  const via = geo?.enabled && geo.proxyUrl ? geo.proxyUrl : '';
+  const temporary = !via && !proxy;
+  const plain = via ? await startBridge(via, () => 'none') : null;
+  const tunnel = via ? await startBridge(via, () => settings().antiDpiMethod) : await ensureProxy();
   try {
     const [direct, antiDpi] = await Promise.all([
-      probeAll({ mode: 'direct' }),
-      probeAll({ mode: 'fixed_servers', proxyRules: `https=127.0.0.1:${port}` }),
+      probeAll(plain ? bridgeRoute(plain.port) : { mode: 'direct' }),
+      probeAll(bridgeRoute(tunnel.port)),
     ]);
-    return { dns, direct, antiDpi };
+    const audio = await probeAudio();
+    return { dns, direct, antiDpi, audio };
   } finally {
-    if (temporary && !proxyInUse) await stopProxy();
+    if (via) { await plain?.close(); await tunnel.close(); } else if (temporary && !proxyInUse) await stopProxy();
   }
 }
 

@@ -4,7 +4,7 @@
 
 export type DohMode = 'off' | 'automatic' | 'secure';
 export type DohProvider = 'cloudflare' | 'google' | 'quad9' | 'adguard' | 'custom';
-export type DesyncMethod = 'tlsrec' | 'split' | 'both';
+export type DesyncMethod = 'alias' | 'tlsrec' | 'split' | 'both';
 export type AntiDpiScope = 'soundcloud' | 'all';
 
 export interface NetworkSettings {
@@ -17,7 +17,7 @@ export interface NetworkSettings {
 }
 
 export const DOH_MODES: readonly DohMode[] = ['off', 'automatic', 'secure'];
-export const DESYNC_METHODS: readonly DesyncMethod[] = ['both', 'tlsrec', 'split'];
+export const DESYNC_METHODS: readonly DesyncMethod[] = ['alias', 'both', 'tlsrec', 'split'];
 export const ANTI_DPI_SCOPES: readonly AntiDpiScope[] = ['soundcloud', 'all'];
 
 export const DOH_PROVIDERS: Readonly<Record<Exclude<DohProvider, 'custom'>, readonly string[]>> = {
@@ -30,12 +30,28 @@ export const DOH_PROVIDERS: Readonly<Record<Exclude<DohProvider, 'custom'>, read
 /** Hosts the anti-DPI proxy carries when its scope is SoundCloud only. */
 export const SOUNDCLOUD_DOMAINS: readonly string[] = ['soundcloud.com', 'sndcdn.com', 'soundcloud.cloud'];
 
+/**
+ * SoundCloud's CloudFront serves its hosts behind the certificate of another
+ * one, so a blocked server name is reached with an unblocked one in the TLS
+ * handshake and the real host in the (encrypted) Host header.
+ */
+export const SNI_ALIASES: Readonly<Record<string, string>> = {
+  'soundcloud.com': 'm.soundcloud.com',
+  'www.soundcloud.com': 'm.soundcloud.com',
+  'i1.sndcdn.com': 'i2.sndcdn.com',
+};
+
+export function sniAlias(host: string): string | null {
+  const name = host.toLowerCase().replace(/\.$/, '');
+  return Object.hasOwn(SNI_ALIASES, name) ? SNI_ALIASES[name] : null;
+}
+
 export const NETWORK_DEFAULTS: NetworkSettings = {
   dohMode: 'automatic',
   dohProvider: 'cloudflare',
   dohCustom: '',
   antiDpi: false,
-  antiDpiMethod: 'both',
+  antiDpiMethod: 'alias',
   antiDpiScope: 'soundcloud',
 };
 
@@ -130,7 +146,7 @@ export function findSni(buf: Uint8Array): { start: number; length: number } | nu
  * the host name, 'split' sends it as two TCP writes cut at the same point,
  * 'both' does both. Each returned chunk is meant for its own TCP write.
  */
-export function splitClientHello(buf: Uint8Array, method: DesyncMethod): Uint8Array[] {
+export function splitClientHello(buf: Uint8Array, method: Exclude<DesyncMethod, 'alias'>): Uint8Array[] {
   const sni = findSni(buf);
   if (!sni) return [buf];
   const cut = sni.start + (sni.length > 1 ? 1 : 0);

@@ -30,6 +30,7 @@ export function getGeoBypassOverlayHTML(): string {
         <div class="sc-overlay-hint">${t('net.antidpi_hint')}</div>
         <span class="sc-overlay-label">${t('net.method')}</span>
         <select class="sc-overlay-select" id="sc-net-method">
+          <option value="alias">${t('net.method_alias')}</option>
           <option value="both">${t('net.method_both')}</option>
           <option value="tlsrec">${t('net.method_tlsrec')}</option>
           <option value="split">${t('net.method_split')}</option>
@@ -113,7 +114,7 @@ export function getGeoBypassOverlayScript(): string {
     'geo.disabled', 'geo.proxy_active', 'geo.header_only', 'geo.applying',
     'geo.applied', 'geo.apply_reload', 'geo.testing', 'geo.reachable',
     'geo.unreachable', 'geo.test_failed', 'net.testing', 'net.dns', 'net.direct', 'net.via_antidpi',
-    'net.verdict_ok', 'net.verdict_antidpi', 'net.verdict_blocked', 'net.verdict_dns', 'net.saved', 'net.invalid_doh',
+    'net.verdict_ok', 'net.verdict_antidpi', 'net.verdict_blocked', 'net.verdict_dns', 'net.verdict_audio', 'net.audio', 'net.saved', 'net.invalid_doh',
   ]));
   return `
     (function() {
@@ -151,7 +152,7 @@ export function getGeoBypassOverlayScript(): string {
       api.storeGet('network').then(function(net) {
         if (!net) return;
         antiDpi.checked = !!net.antiDpi;
-        method.value = net.antiDpiMethod || 'both';
+        method.value = net.antiDpiMethod || 'alias';
         scope.value = net.antiDpiScope || 'soundcloud';
         dohMode.value = net.dohMode || 'automatic';
         dohProvider.value = net.dohProvider || 'cloudflare';
@@ -191,11 +192,16 @@ export function getGeoBypassOverlayScript(): string {
         netResult.textContent = _t('net.testing');
         api.networkTest().then(function(r) {
           var allOk = function(list) { return list.every(function(p) { return p.ok; }); };
-          var verdict = !r.dns.ok ? 'net.verdict_dns' : allOk(r.direct) ? 'net.verdict_ok'
-            : allOk(r.antiDpi) ? 'net.verdict_antidpi' : 'net.verdict_blocked';
+          var pagesOk = allOk(r.direct) || allOk(r.antiDpi);
+          var verdict = !r.dns.ok ? 'net.verdict_dns'
+            : allOk(r.direct) && r.audio.ok ? 'net.verdict_ok'
+            : !allOk(r.direct) && allOk(r.antiDpi) && !antiDpi.checked ? 'net.verdict_antidpi'
+            : pagesOk && !r.audio.ok ? 'net.verdict_audio'
+            : pagesOk ? 'net.verdict_ok' : 'net.verdict_blocked';
           netResult.textContent = _t(verdict) + '\\n\\n' +
             _t('net.dns') + ': ' + (r.dns.ok ? (r.dns.address || 'OK') + ', ' + r.dns.ms + ' ms' : (r.dns.error || 'error')) + '\\n' +
-            _t('net.direct') + ':\\n' + describe(r.direct) + '\\n' + _t('net.via_antidpi') + ':\\n' + describe(r.antiDpi);
+            _t('net.direct') + ':\\n' + describe(r.direct) + '\\n' + _t('net.via_antidpi') + ':\\n' + describe(r.antiDpi) + '\\n' +
+            _t('net.audio') + ': ' + (r.audio.ok ? 'OK, ' + r.audio.ms + ' ms' : (r.audio.error || 'error'));
         }).catch(function(e) {
           netResult.textContent = String(e && e.message || e);
         }).finally(function() { netTest.disabled = false; });
