@@ -121,7 +121,7 @@ export function getStore(): Store<StoreSchema> {
 // keyring reports 'basic_text', a fixed built-in key that adds nothing over
 // the store's own obfuscation, so values stay as they are there.
 const SECRET_PREFIX = 'ss1:';
-export type SecretKey = 'authToken.token' | 'scrobble.token' | 'google.refreshToken';
+export type SecretKey = 'authToken.token' | 'scrobble.token';
 
 function keyringAvailable(): boolean {
   try {
