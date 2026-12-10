@@ -2826,6 +2826,17 @@ html.sc-power-saver .sc-ambient-layer {
   height: 22px;
 }
 
+/* Full app icons (YouTube Music, Apple Music, Zvuk) fill the spot themselves. */
+.sc-imp-service-logo.app { background: none; }
+.sc-imp-service-logo.app img { width: 36px; height: 36px; border-radius: 10px; }
+
+.sc-imp-service-logo img {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
 .sc-imp-service-text {
   display: grid;
   min-width: 0;

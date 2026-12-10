@@ -1,5 +1,18 @@
 import { t, getScriptTranslations } from '../../shared/i18n';
-import { IMPORT_SERVICES } from '../../shared/import-services';
+import fs from 'fs';
+import path from 'path';
+import { IMPORT_SERVICES, type ImportService } from '../../shared/import-services';
+
+/** The service's own icon (assets/brands) as a data URL, or its fallback glyph. */
+function serviceLogo(service: ImportService): string {
+  if (service.icon) {
+    try {
+      const svg = fs.readFileSync(path.join(__dirname, '../../../assets/brands', service.icon));
+      return `<img src="data:image/svg+xml;base64,${svg.toString('base64')}" alt="">`;
+    } catch { /* fall back to the glyph */ }
+  }
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${service.logoInk || service.ink}">${service.logo}</svg>`;
+}
 
 export function getImportOverlayHTML(): string {
   return `
@@ -13,7 +26,7 @@ export function getImportOverlayHTML(): string {
           ${IMPORT_SERVICES.map(service => `
           <div class="sc-imp-service" data-service="${service.id}" style="--brand:${service.color};--ink:${service.ink}">
             <button type="button" class="sc-imp-service-main" data-action="main">
-              <span class="sc-imp-service-logo"><svg viewBox="0 0 24 24" aria-hidden="true">${service.logo}</svg></span>
+              <span class="sc-imp-service-logo${service.icon && !service.logoBg ? ' app' : ''}"${service.logoBg ? ` style="background:${service.logoBg}"` : ''}>${serviceLogo(service)}</span>
               <span class="sc-imp-service-text"><span class="sc-imp-service-name">${service.name}</span><span class="sc-imp-service-state">${t('import.connect')}</span></span>
             </button>
             <div class="sc-imp-service-actions" hidden>
