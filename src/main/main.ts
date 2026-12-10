@@ -15,6 +15,7 @@ import { injectOverlaySystem, setupOverlayIPC } from './overlays';
 import { createMainWindow, createSplash } from './window';
 import { setupAdblocker } from './adblocker';
 import { setupGeoBypass } from './geo-bypass';
+import { applyNetworkSettings, setupNetworkIPC } from './network';
 import { setupBatterySaver } from './power';
 import { registerKeybinds, registerMediaKeys, registerNavigation } from './input';
 import { injectPageScript } from './page-scripts';
@@ -50,9 +51,7 @@ if (process.platform === 'linux') {
 app.userAgentFallback = CHROME_UA;
 
 // Chromium flags — set before app is ready
-app.commandLine.appendSwitch('enable-features', 'DnsOverHttps,GlobalShortcutsPortal');
-app.commandLine.appendSwitch('dns-over-https-mode', 'automatic');
-app.commandLine.appendSwitch('dns-over-https-server', 'https://1.1.1.1/dns-query');
+app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
 
 if (!smokeDir) registerProtocolClient();
 registerOfflineScheme();
@@ -102,7 +101,7 @@ if (!smokeDir && !app.requestSingleInstanceLock()) {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (smokeDir) {
     void runPackageSmoke(smokeDir).catch(() => app.exit(1));
     return;
@@ -110,6 +109,8 @@ app.whenReady().then(() => {
   applyContentSecurityPolicy();
   initStore();
   migrateSettings();
+  // DNS and the anti-DPI route must be in place before the first page load.
+  await applyNetworkSettings();
 
   let pushPowerState: () => void = () => {};
   let openOffline: (disconnected?: boolean) => void = () => {};
@@ -122,8 +123,9 @@ app.whenReady().then(() => {
   setupOverlayIPC(win);
   setupPlayback(win);
   setupIPC(win);
+  setupNetworkIPC(win);
 
-  void setupGeoBypass();
+  setupGeoBypass();
   setupAdblocker(win);
   pushPowerState = setupBatterySaver(win);
   setupWindowsTaskbar(win, { previous: () => dispatchPlayback(win, 'prev'), playPause: () => dispatchPlayback(win, 'play-pause'), next: () => dispatchPlayback(win, 'next') });

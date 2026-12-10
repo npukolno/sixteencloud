@@ -20,6 +20,51 @@ export function getGeoBypassOverlayHTML(): string {
       </div>
 
       <div class="sc-overlay-group">
+        <div class="sc-overlay-toggle">
+          <span class="sc-overlay-toggle-label">${t('net.antidpi_enable')}</span>
+          <label class="sc-overlay-switch">
+            <input type="checkbox" id="sc-net-antidpi">
+            <span class="sc-overlay-switch-slider"></span>
+          </label>
+        </div>
+        <div class="sc-overlay-hint">${t('net.antidpi_hint')}</div>
+        <span class="sc-overlay-label">${t('net.method')}</span>
+        <select class="sc-overlay-select" id="sc-net-method">
+          <option value="both">${t('net.method_both')}</option>
+          <option value="tlsrec">${t('net.method_tlsrec')}</option>
+          <option value="split">${t('net.method_split')}</option>
+        </select>
+        <span class="sc-overlay-label">${t('net.scope')}</span>
+        <select class="sc-overlay-select" id="sc-net-scope">
+          <option value="soundcloud">${t('net.scope_soundcloud')}</option>
+          <option value="all">${t('net.scope_all')}</option>
+        </select>
+      </div>
+
+      <div class="sc-overlay-group">
+        <span class="sc-overlay-label">${t('net.doh_title')}</span>
+        <select class="sc-overlay-select" id="sc-net-doh-mode">
+          <option value="automatic">${t('net.doh_automatic')}</option>
+          <option value="secure">${t('net.doh_secure')}</option>
+          <option value="off">${t('net.doh_off')}</option>
+        </select>
+        <select class="sc-overlay-select" id="sc-net-doh-provider" style="margin-top: 8px;">
+          <option value="cloudflare">Cloudflare</option>
+          <option value="google">Google</option>
+          <option value="quad9">Quad9</option>
+          <option value="adguard">AdGuard</option>
+          <option value="custom">${t('net.doh_custom')}</option>
+        </select>
+        <input type="text" class="sc-overlay-input" id="sc-net-doh-custom" placeholder="https://dns.example/dns-query" style="margin-top: 8px;" hidden>
+        <div class="sc-overlay-hint">${t('net.doh_hint')}</div>
+      </div>
+
+      <div class="sc-overlay-group">
+        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-net-test">${t('net.test')}</button>
+        <div id="sc-net-result" class="sc-overlay-hint" role="status" aria-live="polite" style="white-space: pre-line;"></div>
+      </div>
+
+      <div class="sc-overlay-group">
         <span class="sc-overlay-label">${t('geo.vpn_title')}</span>
         <div class="sc-overlay-hint">${t('geo.vpn_hint')}</div>
       </div>
@@ -67,7 +112,8 @@ export function getGeoBypassOverlayScript(): string {
   const _tr = JSON.stringify(getScriptTranslations([
     'geo.disabled', 'geo.proxy_active', 'geo.header_only', 'geo.applying',
     'geo.applied', 'geo.apply_reload', 'geo.testing', 'geo.reachable',
-    'geo.unreachable', 'geo.test_failed',
+    'geo.unreachable', 'geo.test_failed', 'net.testing', 'net.dns', 'net.direct', 'net.via_antidpi',
+    'net.verdict_ok', 'net.verdict_antidpi', 'net.verdict_blocked', 'net.verdict_dns', 'net.saved', 'net.invalid_doh',
   ]));
   return `
     (function() {
@@ -92,6 +138,68 @@ export function getGeoBypassOverlayScript(): string {
       const testResult = panel.querySelector('#sc-geo-test-result');
       const testDot = panel.querySelector('#sc-geo-test-dot');
       const testText = panel.querySelector('#sc-geo-test-text');
+
+      const antiDpi = panel.querySelector('#sc-net-antidpi');
+      const method = panel.querySelector('#sc-net-method');
+      const scope = panel.querySelector('#sc-net-scope');
+      const dohMode = panel.querySelector('#sc-net-doh-mode');
+      const dohProvider = panel.querySelector('#sc-net-doh-provider');
+      const dohCustom = panel.querySelector('#sc-net-doh-custom');
+      const netTest = panel.querySelector('#sc-net-test');
+      const netResult = panel.querySelector('#sc-net-result');
+
+      api.storeGet('network').then(function(net) {
+        if (!net) return;
+        antiDpi.checked = !!net.antiDpi;
+        method.value = net.antiDpiMethod || 'both';
+        scope.value = net.antiDpiScope || 'soundcloud';
+        dohMode.value = net.dohMode || 'automatic';
+        dohProvider.value = net.dohProvider || 'cloudflare';
+        dohCustom.value = net.dohCustom || '';
+        dohCustom.hidden = dohProvider.value !== 'custom';
+      });
+
+      function saveNetwork(key, value, reload) {
+        return api.storeSet('network.' + key, value).then(function() { return api.networkApply(); }).then(function() {
+          netResult.textContent = _t('net.saved');
+          if (reload) setTimeout(function() { window.location.reload(); }, 300);
+        }).catch(function() { netResult.textContent = _t('net.invalid_doh'); });
+      }
+
+      antiDpi.addEventListener('change', function() { saveNetwork('antiDpi', antiDpi.checked, true); });
+      method.addEventListener('change', function() { saveNetwork('antiDpiMethod', method.value, false); });
+      scope.addEventListener('change', function() { saveNetwork('antiDpiScope', scope.value, antiDpi.checked); });
+      dohMode.addEventListener('change', function() { saveNetwork('dohMode', dohMode.value, false); });
+      dohProvider.addEventListener('change', function() {
+        dohCustom.hidden = dohProvider.value !== 'custom';
+        if (dohProvider.value !== 'custom' || dohCustom.value.trim()) saveNetwork('dohProvider', dohProvider.value, false);
+      });
+      dohCustom.addEventListener('change', function() {
+        api.storeSet('network.dohCustom', dohCustom.value.trim())
+          .then(function() { return saveNetwork('dohProvider', 'custom', false); })
+          .catch(function() { netResult.textContent = _t('net.invalid_doh'); });
+      });
+
+      function hostOf(url) { try { return new URL(url).hostname; } catch (e) { return url; } }
+      function describe(list) {
+        return list.map(function(p) {
+          return '  ' + hostOf(p.url) + ': ' + (p.ok ? 'OK, ' + p.ms + ' ms (HTTP ' + p.status + ')' : (p.error || 'error'));
+        }).join('\\n');
+      }
+      netTest.addEventListener('click', function() {
+        netTest.disabled = true;
+        netResult.textContent = _t('net.testing');
+        api.networkTest().then(function(r) {
+          var allOk = function(list) { return list.every(function(p) { return p.ok; }); };
+          var verdict = !r.dns.ok ? 'net.verdict_dns' : allOk(r.direct) ? 'net.verdict_ok'
+            : allOk(r.antiDpi) ? 'net.verdict_antidpi' : 'net.verdict_blocked';
+          netResult.textContent = _t(verdict) + '\\n\\n' +
+            _t('net.dns') + ': ' + (r.dns.ok ? (r.dns.address || 'OK') + ', ' + r.dns.ms + ' ms' : (r.dns.error || 'error')) + '\\n' +
+            _t('net.direct') + ':\\n' + describe(r.direct) + '\\n' + _t('net.via_antidpi') + ':\\n' + describe(r.antiDpi);
+        }).catch(function(e) {
+          netResult.textContent = String(e && e.message || e);
+        }).finally(function() { netTest.disabled = false; });
+      });
 
       // Load state
       api.storeGet('geoBypass').then(function(state) {

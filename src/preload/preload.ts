@@ -52,6 +52,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.GEO_SET_PROXY, proxyUrl, country),
   geoTestProxy: (proxyUrl: string): Promise<boolean> =>
     ipcRenderer.invoke(IPC_CHANNELS.GEO_TEST_PROXY, proxyUrl),
+  networkTest: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_TEST),
+  networkApply: (): Promise<unknown> => ipcRenderer.invoke(IPC_CHANNELS.NETWORK_APPLY),
 
   // Discord
   discordToggle: (enabled: boolean): Promise<void> =>

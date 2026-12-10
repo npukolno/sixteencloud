@@ -1,6 +1,7 @@
 export const APP_NAME = 'SixteenCloud';
 // Platform-accurate UA (Windows / macOS / Linux, real Chromium version).
 export { CHROME_UA } from './user-agent';
+import { NETWORK_DEFAULTS } from './network';
 export const SOUNDCLOUD_URL = 'https://soundcloud.com';
 
 /** Player visualizer styles (settings dropdown, store validation, visualizer.ts). */
@@ -150,6 +151,7 @@ export const STORE_DEFAULTS = {
     proxyUrl: '',
     spoofCountry: 'US',
   },
+  network: { ...NETWORK_DEFAULTS },
   discordRp: {
     enabled: true,
     showArtist: true,
@@ -248,6 +250,8 @@ export const IPC_CHANNELS = {
   COVER_PALETTE: 'cover:palette',
   GEO_SET_PROXY: 'geo:set-proxy',
   GEO_TEST_PROXY: 'geo:test-proxy',
+  NETWORK_TEST: 'network:test',
+  NETWORK_APPLY: 'network:apply',
   DISCORD_TOGGLE: 'discord:toggle',
   DISCORD_STATE: 'discord:state',
   AD_BLOCK_COUNT: 'ad:block-count',
@@ -334,6 +338,7 @@ export const IPC_CHANNELS = {
   OFFLINE_PLAYER_COMMAND: 'offline:player-command',
   OFFLINE_PLAYER_PIN: 'offline:player-pin',
   OFFLINE_PLAYER_RETRY: 'offline:player-retry',
+  OFFLINE_PLAYER_ANTIDPI: 'offline:player-antidpi',
   MINI_PLAYER_TOGGLE: 'mini:toggle',
   MINI_PLAYER_UPDATE: 'mini:update',
 } as const;

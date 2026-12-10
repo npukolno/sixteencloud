@@ -6,9 +6,12 @@ import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../../shared/security
 import { KEYBIND_ACTIONS, parseCombo } from '../../shared/keybinds';
 import { isAudioFxState } from '../../shared/audio-fx';
 import { isBookmarkList } from '../../shared/bookmarks';
+import { ANTI_DPI_SCOPES, DESYNC_METHODS, DOH_MODES, isDohProvider, isDohTemplate } from '../../shared/network';
 
 export const STORE_KEYS: ReadonlySet<string> = new Set([
   'language', 'firstLaunch', 'geoBypass', 'geoBypass.enabled', 'geoBypass.proxyUrl', 'geoBypass.spoofCountry',
+  'network', 'network.dohMode', 'network.dohProvider', 'network.dohCustom', 'network.antiDpi', 'network.antiDpiMethod',
+  'network.antiDpiScope',
   'discordRp', 'discordRp.enabled', 'discordRp.showArtist', 'discordRp.showTime', 'discordRp.displayWhenPaused',
   'discordRp.displaySmallIcon', 'discordRp.displayButtons', 'discordRp.useArtistName', 'discordRp.enablePreview',
   'adblocker', 'adblocker.enabled', 'adblocker.blockedCount', 'adblocker.customRules', 'adblocker.whitelist',
@@ -36,7 +39,27 @@ export function validateStoreKey(key: unknown): asserts key is string {
   if (typeof key !== 'string' || !STORE_KEYS.has(key)) throw new Error('Unknown store key');
 }
 
+const NETWORK_FIELDS: Record<string, (value: unknown) => boolean> = {
+  dohMode: (v) => DOH_MODES.includes(v as never),
+  dohProvider: isDohProvider,
+  dohCustom: (v) => v === '' || isDohTemplate(v),
+  antiDpi: (v) => typeof v === 'boolean',
+  antiDpiMethod: (v) => DESYNC_METHODS.includes(v as never),
+  antiDpiScope: (v) => ANTI_DPI_SCOPES.includes(v as never),
+};
+
+function validateNetworkValue(key: string, value: unknown): void {
+  if (key === 'network') {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid network settings');
+    for (const [field, entry] of Object.entries(value)) validateNetworkValue(`network.${field}`, entry);
+    return;
+  }
+  const check = NETWORK_FIELDS[key.slice('network.'.length)];
+  if (!check || !check(value)) throw new Error('Invalid network setting');
+}
+
 export function validateStoreValue(key: string, value: unknown): void {
+  if (key === 'network' || key.startsWith('network.')) validateNetworkValue(key, value);
   if (key === 'language' && value !== 'en' && value !== 'ru') throw new Error('Invalid language');
   if (key === 'downloader.quality' && value !== '128' && value !== '256' && value !== '320' && value !== 'original') throw new Error('Invalid quality');
   if (key === 'geoBypass.proxyUrl' && value !== '' && (typeof value !== 'string' || value.length > 2048 || !/^(https?|socks5):\/\//i.test(value))) {

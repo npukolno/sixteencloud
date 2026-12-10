@@ -1,7 +1,7 @@
 import type { PlayerSnapshot } from '../../shared/types';
 
 interface OfflineTrack { id: string; title: string; artist: string; pinned: boolean }
-interface OfflineLibrary { tracks: OfflineTrack[]; strings: Record<string, string>; language: string; light: boolean }
+interface OfflineLibrary { tracks: OfflineTrack[]; strings: Record<string, string>; language: string; light: boolean; antiDpi: boolean }
 declare global {
   interface Window {
     offlinePlayer: {
@@ -9,6 +9,7 @@ declare global {
       onCommand(callback: (command: string, value?: number) => void): void;
       setPinned(id: string, pinned: boolean): Promise<boolean>;
       retryConnection(): Promise<boolean>;
+      enableAntiDpi(): Promise<boolean>;
     };
   }
 }
@@ -25,6 +26,8 @@ const search = document.querySelector<HTMLInputElement>('#search')!;
 const connection = document.querySelector<HTMLElement>('#connection')!;
 const connectionNote = document.querySelector<HTMLElement>('#connection-note')!;
 const reconnect = document.querySelector<HTMLButtonElement>('#reconnect')!;
+const antiDpi = document.querySelector<HTMLButtonElement>('#antidpi')!;
+let antiDpiOn = true;
 let tracks: OfflineTrack[] = [];
 let strings: Record<string, string> = {};
 let selected = -1;
@@ -63,6 +66,8 @@ function updateConnection(): void {
   connection.hidden = !disconnected;
   connectionNote.textContent = strings['offline.network_unavailable'];
   reconnect.textContent = strings['offline.reconnect'];
+  antiDpi.textContent = strings['offline.enable_antidpi'];
+  antiDpi.hidden = antiDpiOn;
 }
 
 function renderTracks(): void {
@@ -145,6 +150,7 @@ async function loadLibrary(): Promise<void> {
   const priorId = tracks[selected]?.id;
   strings = data.strings;
   tracks = data.tracks;
+  antiDpiOn = data.antiDpi;
   selected = tracks.findIndex(track => track.id === priorId);
   heading.textContent = strings['offline.title'];
   document.title = strings['offline.title'];
@@ -177,14 +183,20 @@ window.addEventListener('offline-select', event => {
 previous.addEventListener('click', () => play(selected - 1));
 next.addEventListener('click', () => play(selected + 1));
 search.addEventListener('input', renderTracks);
-reconnect.addEventListener('click', async () => {
-  reconnect.disabled = true;
+async function retry(attempt: () => Promise<boolean>): Promise<void> {
+  reconnect.disabled = antiDpi.disabled = true;
   connectionNote.textContent = strings['offline.reconnecting'];
   try {
-    if (await window.offlinePlayer.retryConnection()) { disconnected = false; updateConnection(); }
+    if (await attempt()) { disconnected = false; updateConnection(); }
     else connectionNote.textContent = strings['offline.reconnect_failed'];
   } catch { connectionNote.textContent = strings['offline.reconnect_failed']; }
-  finally { reconnect.disabled = false; }
+  finally { reconnect.disabled = antiDpi.disabled = false; }
+}
+reconnect.addEventListener('click', () => void retry(() => window.offlinePlayer.retryConnection()));
+antiDpi.addEventListener('click', () => {
+  antiDpiOn = true;
+  antiDpi.hidden = true;
+  void retry(() => window.offlinePlayer.enableAntiDpi());
 });
 window.offlinePlayer.onCommand(command);
 for (const event of ['play', 'pause', 'ended', 'loadedmetadata', 'seeked', 'volumechange', 'timeupdate']) {

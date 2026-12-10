@@ -4,7 +4,6 @@ import { isTrustedOAuthUrl, isTrustedSoundCloudUrl } from '../shared/security';
 import type { StoreSchema } from '../shared/types';
 import { getStore } from './ipc';
 import { authWebContentsIds } from './auth-windows';
-import { logInfo } from './logger';
 
 const COUNTRY_LANGS: Record<string, string> = {
   US: 'en-US,en;q=0.9',
@@ -23,15 +22,11 @@ function safeHostname(url: string): string {
   try { return new URL(url).hostname; } catch { return ''; }
 }
 
-function describeProxy(proxyUrl: string): string {
-  try { const p = new URL(proxyUrl); return `${p.protocol}//${p.hostname}:${p.port || ''}`; } catch { return '[configured]'; }
-}
-
 /**
  * Request identity and the geo-bypass Accept-Language. Settings are cached
  * and refreshed from store change events, not read on every request.
  */
-export async function setupGeoBypass(): Promise<void> {
+export function setupGeoBypass(): void {
   const store = getStore();
   let geoEnabled = false;
   let geoLang = COUNTRY_LANGS.US;
@@ -41,15 +36,6 @@ export async function setupGeoBypass(): Promise<void> {
   };
   refresh(store.get('geoBypass'));
   store.onDidChange('geoBypass', (next) => refresh(next));
-
-  // Re-apply the saved proxy on startup.
-  if (geoEnabled) {
-    const proxyUrl = (store.get('geoBypass.proxyUrl') || '') as string;
-    if (proxyUrl) {
-      logInfo(`[Geo-Bypass] Applying saved proxy: ${describeProxy(proxyUrl)}`);
-      await session.defaultSession.setProxy({ proxyRules: proxyUrl });
-    }
-  }
 
   session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
     // Electron advertises its own product through the User-Agent and through
