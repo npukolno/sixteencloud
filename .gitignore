@@ -26,3 +26,6 @@ Thumbs.db
 .claude/
 .opencode/
 *.log
+
+# Product video (Remotion), kept locally
+presentation/
