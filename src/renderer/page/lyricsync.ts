@@ -193,7 +193,9 @@ function icon(name: string, cls = ''): string {
 
 const CSS = `
 .lsx{display:flex;flex-direction:column;gap:14px}
-.lsx-card{background:var(--sc-surface);border:1px solid var(--sc-border);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.lsx-card{display:flex;flex-direction:column;gap:8px;padding:0}
+.lsx-card+.lsx-card{border-top:1px solid var(--sc-border);padding-top:14px}
+.lsx-card[hidden]{display:none}
 .lsx-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .lsx-row>.grow,.lsx-libitem>.grow{flex:1;min-width:0}
 .lsx-muted{color:var(--sc-text-muted);font-size:12px}
@@ -375,7 +377,10 @@ function install(): void {
         <button class="sc-overlay-btn sc-overlay-btn-secondary" data-a="cancel-install">${esc(tr('cancel'))}</button></div>`;
     } else if (!ready) {
       const engineSize = by.engine?.downloadSize ?? 0;
-      h += `<div class="lsx-muted">${esc(tr('models_missing'))}</div><div class="lsx-row">` + related.map((p, i) => {
+      // The model for the interface language comes first and is the main action.
+      const preferred = L === STR.ru ? 'ru' : 'en';
+      const ordered = related.slice().sort((a, b) => Number(b.id === preferred) - Number(a.id === preferred));
+      h += `<div class="lsx-muted">${esc(tr('models_missing'))}</div><div class="lsx-row">` + ordered.map((p, i) => {
         const size = mb(engineSize + p.downloadSize);
         const label = `${tr('get_' + p.id)} · ${size}`;
         return `<button class="sc-overlay-btn sc-overlay-btn-${i === 0 ? 'primary' : 'secondary'}" data-a="get" data-p="${p.id}">${esc(label)}</button>`;
@@ -418,6 +423,9 @@ function install(): void {
       }
     }
     const el = $('lsx-track');
+    // Segment settings only mean something once there is a track to cut.
+    const segment = root.querySelector<HTMLElement>('.lsx-segment');
+    if (segment) segment.hidden = !track;
     let line: string;
     if (!track) line = `<span class="lsx-muted">${esc(tr('none_playing'))}</span>`;
     else if (track.kind === 'sc') line = `<span class="lsx-muted">${esc(tr('now'))}:</span> <b>${esc(track.title)}</b> <span class="lsx-muted">— ${esc(track.artist)}</span>`;

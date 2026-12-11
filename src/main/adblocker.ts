@@ -1,7 +1,14 @@
 import { session, type BrowserWindow } from 'electron';
-import { AD_CSS_SELECTORS, AD_DOMAINS, AD_URL_PATTERNS, IPC_CHANNELS } from '../shared/constants';
+import { AD_CSS_SELECTORS, AD_DOMAINS, AD_LIST_URL, AD_URL_PATTERNS, IPC_CHANNELS } from '../shared/constants';
 import type { StoreSchema } from '../shared/types';
+import { filterRemoteAdDomains, parseAdDomainList } from '../shared/security';
 import { getStore } from './ipc';
+import { eFetch, readResponseBuffer } from './ipc/net';
+import { logInfo, logWarn } from './logger';
+
+const AD_LIST_MAX_BYTES = 5 * 1024 * 1024;
+const AD_LIST_MAX_DOMAINS = 20000;
+const AD_LIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 let blockedCount = 0;
 let countNotifyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -18,6 +25,25 @@ function notifyBlockCount(win: BrowserWindow): void {
 /** Hide ad slots SoundCloud renders itself (network blocking cannot reach those). */
 export function injectAdBlockCSS(win: BrowserWindow): void {
   win.webContents.insertCSS(AD_CSS_SELECTORS.map(s => `${s} { display: none !important; }`).join('\n')).catch(() => {});
+}
+
+export type AdListUpdate = { success: true; count: number } | { success: false; error: string };
+
+/** Fetch the remote ad list. A failed fetch keeps the lists from the last successful update. */
+export async function updateAdLists(): Promise<AdListUpdate> {
+  try {
+    const response = await eFetch(AD_LIST_URL);
+    if (!response.ok) return { success: false, error: `HTTP ${response.status}` };
+    const body = (await readResponseBuffer(response, AD_LIST_MAX_BYTES)).toString('utf8');
+    const domains = parseAdDomainList(body).slice(0, AD_LIST_MAX_DOMAINS);
+    if (!domains.length) return { success: false, error: 'The ad list is empty' };
+    const store = getStore();
+    store.set('adblocker.remoteDomains', domains);
+    store.set('adblocker.lastUpdated', new Date().toISOString());
+    return { success: true, count: domains.length };
+  } catch (error) {
+    return { success: false, error: (error as Error).message };
+  }
 }
 
 export function setupAdblocker(win: BrowserWindow): void {
@@ -38,12 +64,24 @@ export function setupAdblocker(win: BrowserWindow): void {
     const key = remote.length + ':' + remote.join(',');
     if (key !== remoteKey) {
       remoteKey = key;
-      domainSet = new Set([...AD_DOMAINS, ...remote]);
+      domainSet = new Set([...AD_DOMAINS, ...filterRemoteAdDomains(remote)]);
     }
   };
   refresh(store.get('adblocker'));
   blockedCount = Number(store.get('adblocker.blockedCount')) || 0;
   store.onDidChange('adblocker', (next) => refresh(next));
+
+  // Keep the remote list fresh without a button press; wait until the page is up.
+  const lastUpdated = Date.parse(String(store.get('adblocker.lastUpdated') || ''));
+  const remoteCount = (store.get('adblocker.remoteDomains') as string[] | undefined)?.length ?? 0;
+  if (enabled && (!remoteCount || !(Date.now() - lastUpdated < AD_LIST_MAX_AGE_MS))) {
+    setTimeout(() => {
+      void updateAdLists().then((result) => {
+        if (result.success) logInfo(`[Adblock] ad list updated: ${result.count} domains`);
+        else logWarn('[Adblock] ad list update failed:', result.error);
+      });
+    }, 15_000);
+  }
 
   const isBlockedDomain = (hostname: string): boolean => {
     const labels = hostname.split('.');

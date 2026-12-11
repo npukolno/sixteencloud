@@ -49,7 +49,7 @@ export function getHotButtonsScript(): string {
         if (elements) elements.appendChild(group);
       }
       attach();
-      setInterval(attach, 2000);
+      window.__scEvery(attach, 2000);
 
       // The playing track, with the cleanest metadata available: the API
       // catalogue first (exact title/artist), the player badge otherwise.
@@ -94,7 +94,7 @@ export function getHotButtonsScript(): string {
               title: track.title || track.trackId,
               artist: track.artist || 'Unknown',
               artworkUrl: track.artworkUrl,
-              quality: q === '256' || q === '320' || q === 'original' ? q : '128'
+              quality: q === 'original' ? q : '128'
             });
           }).then(function() {
             toast(_t('hot.queued', { title: track.title || track.trackId }), 'success');

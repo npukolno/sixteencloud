@@ -47,8 +47,9 @@ let overlayCSS: string | undefined;
 /** Our mark instead of SoundCloud's cloud in the page header (an image-replaced link). */
 function headerLogoCSS(): string {
   try {
-    const svg = fs.readFileSync(path.join(__dirname, '../../assets/logo-mark.svg'), 'utf8').replace(/currentColor/g, '#fff');
-    const url = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+    const svg = fs.readFileSync(path.join(__dirname, '../../assets/logo-mark.svg'), 'utf8');
+    const mark = (color: string) => `data:image/svg+xml;base64,${Buffer.from(svg.replace(/currentColor/g, color)).toString('base64')}`;
+    const url = mark('#fff');
     return `
 .header__logo { position: relative !important; }
 .header__logo svg { visibility: hidden !important; }
@@ -66,6 +67,8 @@ function headerLogoCSS(): string {
   background: url("${url}") no-repeat left center / contain;
   pointer-events: none;
 }
+/* SoundCloud's light look (light themes) has a white header. */
+body.theme-light .header__logo::after { background-image: url("${mark('#17181b')}"); }
 `;
   } catch (err) {
     logWarn('Could not read the logo for the header:', String(err));
@@ -299,18 +302,22 @@ function getOverlayInitScript(): string {
     { id: 'offline-cache', group: 'tools', icon: icon('offline'), label: t('nav.offline') },
     { id: 'history', group: 'tools', icon: icon('history'), label: t('nav.history') },
     { id: 'import', group: 'tools', icon: icon('import'), label: t('nav.import') },
-    { id: 'geo-bypass', group: 'integrations', icon: icon('geo'), label: t('nav.geo_bypass') },
-    { id: 'discord-rp', group: 'integrations', icon: icon('discord'), label: t('nav.discord_rp') },
-    { id: 'adblocker', group: 'integrations', icon: icon('adblock'), label: t('nav.adblocker') },
-    { id: 'auth-token', group: 'integrations', icon: icon('key'), label: t('nav.auth_token') },
     { id: 'themes', group: 'appearance', icon: icon('themes'), label: t('nav.themes') },
-    { id: 'custom-css', group: 'appearance', icon: icon('css'), label: t('nav.custom_css') },
     { id: 'settings', group: 'settings', icon: icon('settings'), label: t('nav.settings') },
+    // Settings rather than features: opened from Settings → Connections. Their
+    // rail items stay in the DOM, hidden, so code that opens a panel by its
+    // rail item (titlebar chips, sign-in) keeps working.
+    { id: 'geo-bypass', group: 'settings', icon: icon('geo'), label: t('nav.geo_bypass'), inSettings: true },
+    { id: 'discord-rp', group: 'settings', icon: icon('discord'), label: t('nav.discord_rp'), inSettings: true },
+    { id: 'adblocker', group: 'settings', icon: icon('adblock'), label: t('nav.adblocker'), inSettings: true },
+    { id: 'auth-token', group: 'settings', icon: icon('key'), label: t('nav.auth_token'), inSettings: true },
+    { id: 'custom-css', group: 'settings', icon: icon('css'), label: t('nav.custom_css'), inSettings: true },
   ];
+  const settingsChildren = NAV_ITEMS.filter(n => n.inSettings).map(n => n.id);
 
   const navHTML = NAV_ITEMS.map((n, i) =>
     (i > 0 && NAV_ITEMS[i - 1].group !== n.group ? '<div class="sc-nav-sep" role="separator" aria-hidden="true"></div>' : '') +
-    `<div class="sc-nav-item" data-target="${n.id}" data-group="${n.group}" role="button" tabindex="0" aria-pressed="false" aria-controls="sc-panel-${n.id}"><span class="sc-nav-icon">${n.icon}</span><span class="sc-nav-label">${n.label}</span></div>`
+    `<div class="sc-nav-item" data-target="${n.id}" data-group="${n.group}" role="button" tabindex="0" aria-controls="sc-panel-${n.id}"${n.inSettings ? ' data-in-settings="true" hidden' : ''}><span class="sc-nav-icon">${n.icon}</span><span class="sc-nav-label">${n.label}</span></div>`
   ).join('');
 
   const panelsHTML = NAV_ITEMS.map(n =>
@@ -343,7 +350,9 @@ function getOverlayInitScript(): string {
         st.setProperty('--sc-accent-rgb', r + ', ' + g + ', ' + b);
         st.setProperty('--sc-accent-hover', hover);
         st.setProperty('--sc-focus', 'rgba(' + r + ', ' + g + ', ' + b + ', 0.3)');
-        st.setProperty('--sc-accent-foreground', lum > 0.55 ? '#0b0c0e' : '#ffffff');
+        // Whichever text colour contrasts more with the accent (#0b0c0e: L≈0.0037).
+        var onWhite = 1.05 / (lum + 0.05), onDark = (lum + 0.05) / 0.0537;
+        st.setProperty('--sc-accent-foreground', onDark > onWhite ? '#0b0c0e' : '#ffffff');
         window.__scAccentColor = full;
       };
 
@@ -473,6 +482,9 @@ function getOverlayInitScript(): string {
             }
             select.addEventListener('change', sync);
             select.style.display = 'none';
+            // Scripts hide or show the <select> itself; the visible dropdown must follow.
+            wrap.hidden = select.hidden;
+            new MutationObserver(function() { wrap.hidden = select.hidden; }).observe(select, { attributes: true, attributeFilter: ['hidden'] });
             sync();
 
             if (select.parentNode) select.parentNode.insertBefore(wrap, select.nextSibling);
@@ -481,8 +493,9 @@ function getOverlayInitScript(): string {
           })(selects[i]);
         }
       };
-      (function() {
-        window.__scEnhanceSelects(document);
+      // Only our own panels have selects to enhance: watch the overlay, not the
+      // whole SoundCloud document, which mutates constantly.
+      function watchSelects(root) {
         if (window.MutationObserver) {
           var pending = false;
           var observer = new MutationObserver(function(mutations) {
@@ -501,12 +514,63 @@ function getOverlayInitScript(): string {
               pending = true;
               setTimeout(function() {
                 pending = false;
-                window.__scEnhanceSelects(document);
+                window.__scEnhanceSelects(root);
               }, 100);
             }
           });
-          observer.observe(document.documentElement, { childList: true, subtree: true });
+          observer.observe(root, { childList: true, subtree: true });
         }
+      }
+
+      // ---- One clock for the page features' periodic checks ----
+      // Each feature used to run its own setInterval, ~20 independent wake-ups.
+      // Tasks here share wake-ups (due times are rounded to a 250 ms grid) and
+      // UI-only tasks sleep while the window is hidden, then run once as soon
+      // as it is shown again. Pass { background: true } for work that must go
+      // on behind a hidden window (track changes, resume, sleep timer).
+      // Returns a function that stops the task.
+      (function() {
+        var GRID = 250;
+        var tasks = [];
+        var timer = 0;
+        function align(t) { return Math.ceil(t / GRID) * GRID; }
+        function plan() {
+          clearTimeout(timer);
+          timer = 0;
+          var next = Infinity;
+          for (var i = 0; i < tasks.length; i++) {
+            if (tasks[i].ui && document.hidden) continue;
+            if (tasks[i].at < next) next = tasks[i].at;
+          }
+          if (next !== Infinity) timer = setTimeout(run, Math.max(0, next - Date.now()));
+        }
+        function run() {
+          var now = Date.now();
+          tasks.slice().forEach(function(task) {
+            if (task.stopped || now < task.at || (task.ui && document.hidden)) return;
+            task.at = align(now + task.ms);
+            try { task.fn(); } catch (e) { console.warn('[SixteenCloud] periodic task failed', e); }
+          });
+          plan();
+        }
+        window.__scEvery = function(fn, ms, opts) {
+          var task = { fn: fn, ms: Math.max(GRID, Number(ms) || 0), ui: !(opts && opts.background), at: 0, stopped: false };
+          task.at = align(Date.now() + task.ms);
+          tasks.push(task);
+          plan();
+          return function stop() {
+            task.stopped = true;
+            tasks = tasks.filter(function(t) { return t !== task; });
+            plan();
+          };
+        };
+        document.addEventListener('visibilitychange', function() {
+          if (!document.hidden) {
+            var now = Date.now();
+            tasks.forEach(function(task) { if (task.ui) task.at = now; });
+          }
+          plan();
+        });
       })();
       window.__scIsTrustedSoundCloudUrl = function(value) {
         try {
@@ -685,18 +749,21 @@ function getOverlayInitScript(): string {
       var container = document.createElement('div');
       container.id = 'sc-overlay-container';
       container.innerHTML = '<div class="sc-overlay-backdrop"></div>' +
-        '<div class="sc-overlay-window">' +
+        '<div class="sc-overlay-window" id="sc-overlay-window" role="dialog" aria-modal="true" aria-labelledby="sc-window-title" tabindex="-1">' +
           '<div class="sc-window-titlebar">' +
             '<div class="sc-traffic-lights">' +
               '<span class="sc-tl sc-tl-close" id="sc-window-close" role="button" tabindex="0" aria-label="${t('common.close')}"></span>' +
               '<span class="sc-tl sc-tl-min"></span>' +
               '<span class="sc-tl sc-tl-max"></span>' +
             '</div>' +
+            '<button type="button" class="sc-window-back" id="sc-window-back" hidden>${t('settings.back')}</button>' +
             '<div class="sc-window-title" id="sc-window-title"></div>' +
           '</div>' +
           '<div class="sc-overlay-content">${panelsHTML.replace(/'/g, "\\'")}</div>' +
         '</div>';
       document.body.appendChild(container);
+      window.__scEnhanceSelects(container);
+      watchSelects(container);
       window.__scIconify(container);
       new MutationObserver(function() { window.__scIconify(container); }).observe(container, { childList: true, subtree: true });
 
@@ -804,6 +871,7 @@ function getOverlayInitScript(): string {
       queueRailLayout();
 
       var currentSection = null;
+      var settingsChildren = ${JSON.stringify(settingsChildren)};
       var lazyPanels = ${JSON.stringify([...lazyPanels.keys(), 'lyricsync'])};
       var navItems = rail.querySelectorAll('.sc-nav-item');
       var panels = container.querySelectorAll('.sc-overlay-panel');
@@ -821,11 +889,16 @@ function getOverlayInitScript(): string {
       }
 
       function activateSection(id) {
+        var inSettings = settingsChildren.indexOf(id) !== -1;
         navItems.forEach(function(n) {
-          var selected = n.getAttribute('data-target') === id;
+          var target = n.getAttribute('data-target');
+          // A panel opened from Settings keeps Settings lit in the rail.
+          var selected = target === id || (inSettings && target === 'settings');
           n.classList.toggle('active', selected);
-          n.setAttribute('aria-pressed', selected ? 'true' : 'false');
+          if (selected) n.setAttribute('aria-current', 'true'); else n.removeAttribute('aria-current');
         });
+        var back = container.querySelector('#sc-window-back');
+        if (back) back.hidden = !inSettings;
         panels.forEach(function(p) {
           var selected = p.getAttribute('data-overlay') === id;
           p.classList.toggle('active', selected);
@@ -843,18 +916,25 @@ function getOverlayInitScript(): string {
         currentSection = id;
       }
 
+      var overlayWindow = container.querySelector('.sc-overlay-window');
+      // Where keyboard focus goes back to when the sheet closes (the rail item
+      // that opened it). Null after a mouse click: focusing the item would pin
+      // the rail open through :focus-within.
+      var returnFocus = null;
+
       navItems.forEach(function(item) {
-        function activateFromItem() {
+        function activateFromItem(byKeyboard) {
           activateSection(item.getAttribute('data-target'));
+          returnFocus = byKeyboard ? item : null;
           window.__scOpenOverlay();
           // Drop focus so the rail is not pinned open by :focus-within after a click.
-          if (item.blur) item.blur();
+          if (!byKeyboard && item.blur) item.blur();
         }
-        item.addEventListener('click', activateFromItem);
+        item.addEventListener('click', function() { activateFromItem(false); });
         item.addEventListener('keydown', function(event) {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault();
-            activateFromItem();
+            activateFromItem(true);
           }
         });
       });
@@ -862,6 +942,7 @@ function getOverlayInitScript(): string {
       window.__scOpenOverlay = function() {
         container.classList.add('open');
         document.body.classList.add('sc-overlay-open');
+        if (overlayWindow && !overlayWindow.contains(document.activeElement)) overlayWindow.focus({ preventScroll: true });
       };
 
       window.__scCloseOverlay = function() {
@@ -870,18 +951,81 @@ function getOverlayInitScript(): string {
         // Clear the rail selection so nothing stays highlighted after closing.
         navItems.forEach(function(n) {
           n.classList.remove('active');
-          n.setAttribute('aria-pressed', 'false');
+          n.removeAttribute('aria-current');
         });
         currentSection = null;
+        var target = returnFocus;
+        returnFocus = null;
+        if (target && document.contains(target)) target.focus({ preventScroll: true });
+        else if (overlayWindow && overlayWindow.contains(document.activeElement)) document.activeElement.blur();
       };
+
+      // Modal sheet: Tab and Shift+Tab cycle inside it instead of walking out
+      // to the rail and the window buttons behind the blur.
+      var FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+      document.addEventListener('keydown', function(e) {
+        if (e.key !== 'Tab' || !overlayWindow || !container.classList.contains('open')) return;
+        var items = Array.prototype.filter.call(overlayWindow.querySelectorAll(FOCUSABLE), function(el) {
+          return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden' && !el.closest('[inert]');
+        });
+        if (!items.length) { e.preventDefault(); overlayWindow.focus({ preventScroll: true }); return; }
+        var first = items[0], last = items[items.length - 1];
+        var active = document.activeElement;
+        var inside = overlayWindow.contains(active);
+        if (e.shiftKey && (!inside || active === first || active === overlayWindow)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && (!inside || active === last)) { e.preventDefault(); first.focus(); }
+      }, true);
 
       window.__scToggleOverlay = function() {
         if (container.classList.contains('open')) {
           window.__scCloseOverlay();
         } else {
           window.__scOpenOverlay();
-          if (!currentSection) activateSection('geo-bypass');
+          if (!currentSection) activateSection('settings');
         }
+      };
+
+      // Open any section, including the ones that live under Settings.
+      window.__scOpenSection = function(id) {
+        activateSection(id);
+        window.__scOpenOverlay();
+      };
+      var backBtn = container.querySelector('#sc-window-back');
+      if (backBtn) backBtn.addEventListener('click', function() { activateSection('settings'); });
+
+      // Inline confirmation under a destructive button. A second click on the
+      // button closes it again; Escape or Cancel dismisses it.
+      window.__scConfirm = function(anchor, message, onConfirm) {
+        var existing = anchor.parentNode && anchor.parentNode.querySelector('.sc-confirm');
+        if (existing) { existing.remove(); if (existing.__scAnchor === anchor) return; }
+        var box = document.createElement('div');
+        box.className = 'sc-confirm';
+        box.setAttribute('role', 'alertdialog');
+        box.__scAnchor = anchor;
+        var text = document.createElement('span');
+        text.className = 'sc-confirm-text';
+        text.textContent = message;
+        var actions = document.createElement('div');
+        actions.className = 'sc-confirm-actions';
+        var yes = document.createElement('button');
+        yes.type = 'button';
+        yes.className = 'sc-overlay-btn sc-overlay-btn-danger';
+        yes.textContent = ${JSON.stringify(t('common.confirm'))};
+        var no = document.createElement('button');
+        no.type = 'button';
+        no.className = 'sc-overlay-btn sc-overlay-btn-secondary';
+        no.textContent = ${JSON.stringify(t('common.cancel_action'))};
+        actions.appendChild(no);
+        actions.appendChild(yes);
+        box.appendChild(text);
+        box.appendChild(actions);
+        var host = anchor.closest('.sc-set-danger-row, .sc-overlay-header-actions') || anchor;
+        host.parentNode.insertBefore(box, host.nextSibling);
+        function close() { box.remove(); anchor.focus({ preventScroll: true }); }
+        no.addEventListener('click', close);
+        yes.addEventListener('click', function() { box.remove(); onConfirm(); });
+        box.addEventListener('keydown', function(e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } });
+        no.focus({ preventScroll: true });
       };
 
       // Red traffic light closes the sheet, like macOS.

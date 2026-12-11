@@ -18,7 +18,7 @@ test('secrets are never reachable through the renderer store API', () => {
 
 test('store values: enums, flags and ranges', () => {
   ok('language', 'ru'); bad('language', 'de');
-  ok('downloader.quality', 'original'); ok('downloader.quality', '320'); bad('downloader.quality', '640');
+  ok('downloader.quality', 'original'); bad('downloader.quality', '320'); bad('downloader.quality', '640');
   ok('player.resume', false); bad('player.resume', 'yes');
   ok('player.speed', 1.5); bad('player.speed', 4); bad('player.speed', NaN);
   ok('lyrics.fontSize', 24); bad('lyrics.fontSize', 2);
@@ -75,7 +75,22 @@ test('file names, cover URLs and ffmpeg metadata', () => {
   assert.equal(safeFileName('AC/DC: Back? <In> "Black"|*'), 'AC_DC_ Back_ _In_ _Black___');
   assert.equal(safeFileName('a\u0000b\nc'), 'a_b_c');
   assert.equal(safeFileName('x'.repeat(300)).length, 200);
+  assert.equal(safeFileName('Artist - Title... '), 'Artist - Title');
+  assert.equal(safeFileName('CON'), '_CON');
+  assert.equal(safeFileName('nul.mp3'), '_nul.mp3');
+  assert.equal(safeFileName('Console'), 'Console');
+  assert.equal(safeFileName('...'), '_');
   assert.equal(coverArtUrl('https://i1.sndcdn.com/artworks-abc-large.jpg'), 'https://i1.sndcdn.com/artworks-abc-t500x500.jpg');
   assert.equal(coverArtUrl('https://i1.sndcdn.com/artworks-abc-t120x120.png'), 'https://i1.sndcdn.com/artworks-abc-t500x500.png');
   assert.equal(escapeFfmpegMeta('a=b;c\\d\ne'), 'a\\=b\\;c\\\\d e');
+});
+
+test('PATH lookup skips relative entries and finds .exe on Windows', async () => {
+  const { findOnPath } = await import('../dist/main/exec-path.js');
+  const seen = [];
+  const exists = (file) => { seen.push(file); return file === 'C:\\tools\\ffmpeg.exe' || file === '/usr/bin/ffmpeg'; };
+  assert.equal(findOnPath('ffmpeg', '.;bin;;"C:\\tools"', 'win32', exists), 'C:\\tools\\ffmpeg.exe');
+  assert.deepEqual(seen, ['C:\\tools\\ffmpeg.exe']);
+  assert.equal(findOnPath('ffmpeg', '.:/usr/bin', 'linux', exists), '/usr/bin/ffmpeg');
+  assert.equal(findOnPath('ffmpeg', '.;bin', 'win32', () => true), null);
 });

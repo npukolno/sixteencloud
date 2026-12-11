@@ -20,6 +20,7 @@ import { setupBatterySaver } from './power';
 import { registerKeybinds, registerMediaKeys, registerNavigation } from './input';
 import { injectPageScript } from './page-scripts';
 import { applyContentSecurityPolicy } from './csp';
+import { applyPermissionPolicy } from './permissions';
 import { findDeepLink, handleDeepLink, registerProtocolClient } from './deep-link';
 import { installPulseIdentityShim } from './pulse-shim';
 import { setupMiniPlayer, toggleMiniPlayer } from './mini-player';
@@ -52,6 +53,8 @@ app.userAgentFallback = CHROME_UA;
 
 // Chromium flags — set before app is ready
 app.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
+// No prewarmed spare renderer and no Cast discovery: memory the app never uses.
+app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,MediaRouter');
 
 if (!smokeDir) registerProtocolClient();
 registerOfflineScheme();
@@ -81,6 +84,9 @@ function migrateSettings(): void {
       version: 2,
     } as any);
   }
+  // 256/320 kbps MP3 were re-encodes of a 128 kbps stream.
+  const quality = store.get('downloader.quality') as string | undefined;
+  if (quality === '256' || quality === '320') store.set('downloader.quality', '128');
 }
 
 function focusMainWindow(): void {
@@ -107,6 +113,7 @@ app.whenReady().then(async () => {
     return;
   }
   applyContentSecurityPolicy();
+  applyPermissionPolicy();
   initStore();
   migrateSettings();
   // DNS and the anti-DPI route must be in place before the first page load.

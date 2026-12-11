@@ -6,7 +6,7 @@ import { execFile } from 'child_process';
 import type { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { ZipFile } from 'yazl';
-import { CHROME_UA, IPC_CHANNELS, SOUNDCLOUD_API_V2 } from '../../shared/constants';
+import { IPC_CHANNELS, SOUNDCLOUD_API_V2 } from '../../shared/constants';
 import type { DownloadRequest } from '../../shared/types';
 import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../../shared/security';
 import { logInfo, logWarn } from '../logger';
@@ -18,6 +18,8 @@ import {
 } from './soundcloud-api';
 import { getStore } from './store';
 import { coverArtUrl, escapeFfmpegMeta, isHlsPlaylistBuffer, safeFileName, validateDownloadRequest } from './validators';
+import { localHlsInputArgs, localizeHls } from '../hls-local';
+import { findOnPath } from '../exec-path';
 
 const MAX_AUDIO_BYTES = 500 * 1024 * 1024;
 const MAX_COVER_BYTES = 20 * 1024 * 1024;
@@ -28,7 +30,7 @@ type Quality = DownloadRequest['quality'];
 
 // Converting needs a real ffmpeg. The bundled ffmpeg-static binary can be
 // missing or built for another platform, so fall back to a system ffmpeg
-// before giving up on the download.
+// before giving up on the download. Empty when there is none on Windows.
 export function resolveFfmpegPath(): string {
   let staticPath = '';
   try {
@@ -39,7 +41,8 @@ export function resolveFfmpegPath(): string {
   for (const candidate of candidates) {
     try { if (fs.existsSync(candidate)) return candidate; } catch { /* try next */ }
   }
-  return 'ffmpeg'; // let the spawn resolve it through PATH
+  // Never a bare name on Windows: its search would try the current directory first.
+  return findOnPath('ffmpeg') || (process.platform === 'win32' ? '' : 'ffmpeg');
 }
 
 /** The folder downloads really go to: the chosen one, else <system Music folder>/SixteenCloud. */
@@ -55,7 +58,7 @@ function defaultOutputDir(): string {
 
 function configuredQuality(): Quality {
   const q = getStore().get('downloader.quality');
-  return q === '256' || q === '320' || q === 'original' ? q : '128';
+  return q === 'original' ? q : '128';
 }
 
 function unlinkQuiet(file: string | null): void {
@@ -73,11 +76,52 @@ export function runDownloadFfmpeg(args: string[], signal?: AbortSignal): Promise
   });
 }
 
-export function downloadAudioInput(file: string, isHls: boolean, url: string): string[] {
-  if (!isHls) return ['-protocol_whitelist', 'file', '-i', file];
+async function fetchMediaToFile(url: string, file: string, maxBytes: number, signal?: AbortSignal): Promise<number> {
+  const resp = await eFetch(url, { signal });
+  if (!resp.ok) throw soundCloudStatusError(resp.status);
+  return streamResponseToFile(resp, file, maxBytes);
+}
+
+async function fetchMediaText(url: string, maxBytes: number, signal?: AbortSignal): Promise<string> {
+  const resp = await eFetch(url, { signal });
+  if (!resp.ok) throw soundCloudStatusError(resp.status);
+  return (await readResponseBuffer(resp, maxBytes)).toString('utf8');
+}
+
+export interface AudioInput {
+  /** ffmpeg arguments that read the audio. */
+  args: string[];
+  /** Remove the downloaded HLS segments; call once ffmpeg is done. */
+  cleanup: () => void;
+}
+
+/**
+ * ffmpeg input for a fetched stream. An HLS playlist is first made local:
+ * its segments come through the app session like every other request (DoH,
+ * anti-DPI, geo proxy) and ffmpeg reads only those files.
+ */
+export async function prepareAudioInput(file: string, url: string, opts: {
+  maxBytes: number;
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+}): Promise<AudioInput> {
+  if (!isHlsPlaylistBuffer(readFileHead(file, 16))) return { args: ['-protocol_whitelist', 'file', '-i', file], cleanup: () => {} };
   if (!isAllowedMediaUrl(url)) throw new Error('Invalid HLS stream URL');
-  return ['-protocol_whitelist', 'http,https,tcp,tls,crypto', '-rw_timeout', '20000000',
-    '-user_agent', CHROME_UA, '-f', 'hls', '-i', url];
+  const dir = fs.mkdtempSync(path.join(app.getPath('temp'), 'sixteencloud-hls-'));
+  const cleanup = () => {
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) { logWarn('[HLS] could not remove', dir, String(e)); }
+  };
+  try {
+    const playlist = await localizeHls({
+      playlist: fs.readFileSync(file, 'utf8'), playlistUrl: url, dir,
+      fetchToFile: fetchMediaToFile, fetchText: fetchMediaText,
+      maxBytes: opts.maxBytes, signal: opts.signal, onProgress: opts.onProgress,
+    });
+    return { args: localHlsInputArgs(playlist), cleanup };
+  } catch (e) {
+    cleanup();
+    throw e;
+  }
 }
 
 /** Publish a finished file without replacing an existing file, even on a concurrent download. */
@@ -157,6 +201,7 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
   const extension = original ? '.mka' : '.mp3';
   const converted = path.join(outputDir, `${baseName}.${nonce}.partial${extension}`);
   let coverFile: string | null = null;
+  let input: AudioInput | null = null;
 
   onStage(10, 'downloading');
   const { audioUrl, trackData } = opts.resolved || await resolveTrackStream(request.trackUrl, token, signal);
@@ -167,7 +212,7 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
     if (!audioResp.ok) throw soundCloudStatusError(audioResp.status);
     await streamResponseToFile(audioResp, tempFile, MAX_AUDIO_BYTES);
     // SoundCloud serves HLS-only for many tracks: then the fetched bytes are
-    // an m3u8 playlist whose segments ffmpeg must be allowed to fetch.
+    // an m3u8 playlist, and prepareAudioInput fetches its segments.
     const head = readFileHead(tempFile, 16);
     const isHls = isHlsPlaylistBuffer(head);
     const inputExtension = isHls ? null : sourceAudioExtension(head);
@@ -175,6 +220,10 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
       signal.throwIfAborted();
       return publishDownload(tempFile, outputDir, baseName, inputExtension);
     }
+    input = await prepareAudioInput(tempFile, audioResp.url || audioUrl, {
+      maxBytes: MAX_AUDIO_BYTES, signal,
+      onProgress: (done, total) => onStage(30 + Math.round((40 * done) / total), 'downloading'),
+    });
     onStage(70, 'converting');
 
     if (!original && request.artworkUrl) {
@@ -190,7 +239,7 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
     }
 
     signal?.throwIfAborted();
-    const args = ['-hide_banner', '-nostats', '-nostdin', '-loglevel', 'error', ...downloadAudioInput(tempFile, isHls, audioResp.url || audioUrl)];
+    const args = ['-hide_banner', '-nostats', '-nostdin', '-loglevel', 'error', ...input.args];
     if (coverFile) args.push('-i', coverFile, '-map', '0:a', '-map', '1:v', '-c:v', 'copy', '-disposition:v:0', 'attached_pic');
     const year = String(trackData.release_date || trackData.created_at || '').substring(0, 4);
     if (original) args.push('-map', '0:a:0', '-c:a', 'copy');
@@ -220,6 +269,7 @@ export async function downloadAndConvertTrack(opts: ConvertOptions): Promise<str
     onStage(95, 'tagging');
     return publishDownload(staged, outputDir, baseName, extension);
   } finally {
+    input?.cleanup();
     unlinkQuiet(tempFile);
     unlinkQuiet(converted);
     unlinkQuiet(coverFile);

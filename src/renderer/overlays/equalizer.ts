@@ -52,6 +52,11 @@ export function getEqualizerOverlayHTML(): string {
           <option value="rock">${t('eq.rock')}</option>
           <option value="electronic">${t('eq.electronic')}</option>
         </select>
+        <div class="sc-eq-save-row">
+          <input type="text" class="sc-overlay-input" id="sc-eq-custom-name" placeholder="${t('eq.preset_name')}">
+          <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-eq-save-custom">${t('eq.save')}</button>
+        </div>
+        <div id="sc-eq-custom-presets"></div>
       </div>
 
       <div class="sc-overlay-group" style="margin-top: 16px;">
@@ -71,12 +76,6 @@ export function getEqualizerOverlayHTML(): string {
         </div>
       </div>
 
-      <div class="sc-overlay-group" style="margin-top: 12px; display: flex; flex-direction: column; gap: 14px;">
-        <input type="text" class="sc-overlay-input" id="sc-eq-custom-name" placeholder="${t('eq.preset_name')}" style="width: 100%;">
-        <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-eq-save-custom" style="align-self: flex-start;">${t('eq.save')}</button>
-      </div>
-
-      <div class="sc-overlay-group" style="margin-top: 8px;" id="sc-eq-custom-presets"></div>
 
       <div class="sc-overlay-group sc-fx-group" style="margin-top: 12px;">
         <span class="sc-overlay-label">${t('fx.title')}</span>
@@ -168,9 +167,9 @@ export function getEqualizerOverlayScript(): string {
         fxSave();
       });
       // Live gain-reduction readout while the panel is on screen.
-      setInterval(function() {
+      window.__scEvery(function() {
         var c = document.getElementById('sc-overlay-container');
-        if (!document.hidden && panel.classList.contains('active') && c && c.classList.contains('open')) fxStatusRender();
+        if (panel.classList.contains('active') && c && c.classList.contains('open')) fxStatusRender();
       }, 1000);
 
       var plot = ${JSON.stringify(EQ_PLOT)};
@@ -231,7 +230,7 @@ export function getEqualizerOverlayScript(): string {
         statusEl.style.color = live ? 'var(--sc-success)' : 'var(--sc-warning)';
       }
       // Until something plays there is no bus; flip the status when it appears.
-      setInterval(function() { if (enabledToggle.checked && !document.hidden) renderStatus(); }, 2000);
+      window.__scEvery(function() { if (enabledToggle.checked) renderStatus(); }, 2000);
 
       function updateSliders(bands) {
         sliders.forEach(function(s, i) { s.value = bands[i] || 0; });
@@ -291,9 +290,15 @@ export function getEqualizerOverlayScript(): string {
         if (state.bands && state.bands.length === 10) updateSliders(state.bands);
         renderCustomPresets();
         applyBands(getBands());
+        paintEnabled();
       });
 
+      // Bands stay editable while the equalizer is off, but must not look live.
+      function paintEnabled() { panel.classList.toggle('sc-eq-off', !enabledToggle.checked); }
+      paintEnabled();
+
       enabledToggle.addEventListener('change', function() {
+        paintEnabled();
         if (window.__scStatusSet) window.__scStatusSet('eq', enabledToggle.checked);
         applyBands(getBands());
         saveState();

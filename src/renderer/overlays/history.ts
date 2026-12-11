@@ -10,9 +10,10 @@ export function getHistoryOverlayHTML(): string {
         <input type="text" class="sc-overlay-input" id="sc-history-search" placeholder="${t('history.search')}">
       </div>
 
+      <span class="sc-overlay-label">${t('history.statistics')}</span>
       <div class="sc-stats-grid" id="sc-history-stats">
         <div class="sc-stat-cell">
-          <div class="sc-stat-value accent" id="sc-history-total">0</div>
+          <div class="sc-stat-value" id="sc-history-total">0</div>
           <div class="sc-stat-label">${t('history.tracks_played')}</div>
         </div>
         <div class="sc-stat-cell">
@@ -31,7 +32,7 @@ export function getHistoryOverlayHTML(): string {
 
       <div class="sc-overlay-group" id="sc-history-stats-section" style="margin-top: 12px;">
         <div style="display: flex; align-items: center; justify-content: space-between; cursor: pointer;" id="sc-history-stats-toggle">
-          <span class="sc-overlay-label" style="margin: 0;">${t('history.statistics')}</span>
+          <span class="sc-overlay-label" style="margin: 0;">${t('history.more_stats')}</span>
           <span style="color: var(--sc-text-muted); font-size: 12px;" id="sc-history-stats-arrow"><span data-sc-icon="down"></span></span>
         </div>
         <div id="sc-history-stats-body" style="display: none; margin-top: 12px;">
@@ -70,21 +71,23 @@ export function getHistoryOverlayHTML(): string {
       </div>
 
       <div class="sc-overlay-group" style="margin-top: 12px;">
-        <button class="sc-overlay-btn sc-overlay-btn-danger sc-overlay-btn-full" id="sc-history-clear">
-          ${t('history.clear')}
-        </button>
-      </div>
-
-      <div class="sc-overlay-group" style="margin-top: 12px;">
         <span class="sc-overlay-label">${t('history.recent')}</span>
         <ul class="sc-overlay-list" id="sc-history-list"></ul>
+      </div>
+
+      <div class="sc-overlay-group sc-set-danger">
+        <div class="sc-set-danger-row">
+          <button class="sc-overlay-btn sc-overlay-btn-danger" id="sc-history-clear">
+            ${t('history.clear')}
+          </button>
+        </div>
       </div>
     </div>
   `;
 }
 
 export function getHistoryOverlayScript(): string {
-  const _tr = JSON.stringify(getScriptTranslations(['history.clear_confirm', 'history.plays', 'common.yes', 'common.no']));
+  const _tr = JSON.stringify(getScriptTranslations(['history.clear_confirm', 'history.plays', 'common.yes', 'common.no', 'history.empty', 'history.no_match']));
   return `
     (function() {
       var panel = document.querySelector('[data-overlay="history"]');
@@ -138,6 +141,11 @@ export function getHistoryOverlayScript(): string {
       });
 
       function renderList(tracks) {
+        if (!tracks.length) {
+          var searching = !!(panel.querySelector('#sc-history-search') || {}).value;
+          listEl.innerHTML = '<li class="sc-empty">' + window.__scEscapeHtml(searching ? _t('history.no_match') : _t('history.empty')) + '</li>';
+          return;
+        }
         listEl.innerHTML = tracks.slice().reverse().slice(0, 100).map(function(t) {
           var date = new Date(t.timestamp);
           var timeStr = date.toLocaleDateString() + ' ' + date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
@@ -233,9 +241,9 @@ export function getHistoryOverlayScript(): string {
         chartEl.innerHTML = dayCounts.map(function(count, i) {
           var pct = Math.round(count / maxDay * 100);
           return '<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">' +
-            '<div style="font-size:10px;color:var(--sc-text);">' + count + '</div>' +
+            '<div style="font-size:11px;color:var(--sc-text);">' + count + '</div>' +
             '<div style="width:100%;background:var(--sc-accent);border-radius:3px;min-height:2px;height:' + Math.max(pct, 4) + '%;opacity:' + (count > 0 ? 1 : 0.2) + ';transition:height 0.3s;"></div>' +
-            '<div style="font-size:9px;color:var(--sc-text-subtle);">' + dayLabels[i] + '</div>' +
+            '<div style="font-size:11px;color:var(--sc-text-subtle);">' + dayLabels[i] + '</div>' +
             '</div>';
         }).join('');
       }
@@ -274,23 +282,14 @@ export function getHistoryOverlayScript(): string {
       });
 
       clearBtn.addEventListener('click', function() {
-        var existing = panel.querySelector('#sc-confirm-clear');
-        if (existing) { existing.remove(); return; }
-        var box = document.createElement('div');
-        box.id = 'sc-confirm-clear';
-        box.style.cssText = 'margin-top:8px;padding:10px;background:var(--sc-danger-soft);border:1px solid var(--sc-danger);border-radius:6px;display:flex;align-items:center;justify-content:space-between;';
-        box.innerHTML = '<span style="color:var(--sc-danger);font-size:12px;">' + _t('history.clear_confirm') + '</span><div style="display:flex;gap:6px;"><button id="sc-confirm-yes" style="background:var(--sc-danger);color:#fff;border:none;padding:4px 12px;border-radius:4px;cursor:pointer;font-size:12px;">' + _t('common.yes') + '</button><button id="sc-confirm-no" style="background:var(--sc-surface-raised);color:var(--sc-text);border:none;padding:4px 12px;border-radius:4px;cursor:pointer;font-size:12px;">' + _t('common.no') + '</button></div>';
-        clearBtn.parentNode.insertBefore(box, clearBtn.nextSibling);
-        box.querySelector('#sc-confirm-yes').onclick = function() {
+        window.__scConfirm(clearBtn, _t('history.clear_confirm'), function() {
           api.historyClear().then(function() {
             allTracks = [];
             lifetime = emptyLifetime();
             renderList([]);
             updateStats();
           });
-          box.remove();
-        };
-        box.querySelector('#sc-confirm-no').onclick = function() { box.remove(); };
+        });
       });
 
       new MutationObserver(function() {

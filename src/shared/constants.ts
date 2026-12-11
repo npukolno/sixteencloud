@@ -17,6 +17,9 @@ export const WINDOW_CONFIG = {
 };
 
 
+// Peter Lowe's ad and tracking server list: small, long-maintained, few false positives.
+export const AD_LIST_URL = 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext';
+
 export const AD_DOMAINS = [
   'securepubads.g.doubleclick.net',
   'pagead2.googlesyndication.com',

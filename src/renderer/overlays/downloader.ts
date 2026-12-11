@@ -21,19 +21,19 @@ export function getDownloaderOverlayHTML(): string {
         <span class="sc-overlay-label">${t('downloader.quality')}</span>
         <select class="sc-overlay-select" id="sc-dl-quality">
           <option value="128">${t('downloader.mp3_128')}</option>
-          <option value="256">${t('downloader.mp3_256')}</option>
-          <option value="320">${t('downloader.mp3_320')}</option>
           <option value="original">${t('downloader.original')}</option>
         </select>
+        <div class="sc-overlay-hint">${t('downloader.quality_hint')}</div>
       </div>
 
-      <button class="sc-overlay-btn sc-overlay-btn-primary sc-overlay-btn-full" id="sc-dl-download-btn" disabled>
-        ${t('downloader.download_track')}
-      </button>
-
-      <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-queue-btn" style="margin-top: 8px;">
-        ${t('downloader.add_to_queue')}
-      </button>
+      <div class="sc-dl-actions">
+        <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-dl-download-btn" disabled>
+          ${t('downloader.download_track')}
+        </button>
+        <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-dl-queue-btn" disabled>
+          ${t('downloader.add_to_queue')}
+        </button>
+      </div>
 
       <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-playlist-btn" style="display: none; margin-top: 8px;">
         ${t('downloader.download_playlist')}
@@ -41,12 +41,17 @@ export function getDownloaderOverlayHTML(): string {
       <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-playlist-retry" hidden>${t('downloader.retry_playlist')}</button>
       <details id="sc-dl-playlist-failures" hidden><summary></summary><ul></ul></details>
 
-      <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-liked-btn" style="margin-top: 8px;">
-        ${t('downloader.download_liked')}
-      </button>
-      <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-dl-queue-export" style="margin-top: 8px;">
-        ${t('downloader.export_queue')}
-      </button>
+      <div class="sc-overlay-group sc-dl-bulk">
+        <span class="sc-overlay-label">${t('downloader.bulk')}</span>
+        <div class="sc-dl-bulk-row">
+          <button class="sc-overlay-btn sc-overlay-btn-ghost" id="sc-dl-liked-btn">
+            ${t('downloader.download_liked')}
+          </button>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost" id="sc-dl-queue-export">
+            ${t('downloader.export_queue')}
+          </button>
+        </div>
+      </div>
 
       <!-- Single track progress -->
       <div id="sc-dl-single-progress" style="display: none; margin-top: 12px;">
@@ -159,8 +164,12 @@ export function getDownloaderOverlayScript(): string {
       // Load settings
       api.storeGet('downloader').then(function(state) {
         if (!state) return;
-        qualitySelect.value = state.quality || '128';
+        qualitySelect.value = state.quality === 'original' ? 'original' : '128';
         renderHistory(state.history || []);
+      });
+      // Remember the choice: the player-bar download button uses it too.
+      qualitySelect.addEventListener('change', function() {
+        api.storeSet('downloader.quality', qualitySelect.value).catch(function() {});
       });
       // Always show the folder downloads really go to (it follows the system Music folder).
       api.downloadGetDir().then(function(dir) {
@@ -197,6 +206,11 @@ export function getDownloaderOverlayScript(): string {
         return { href: href, title: title, artist: artist };
       }
 
+      function setQueueEnabled(on) {
+        var q = panel.querySelector('#sc-dl-queue-btn');
+        if (q) q.disabled = !on;
+      }
+
       function detectTrack() {
         var path = currentPathname();
         var segs = path.split('/').filter(Boolean);
@@ -227,6 +241,7 @@ export function getDownloaderOverlayScript(): string {
           trackDot.className = 'sc-overlay-status-dot gray';
           trackText.textContent = _t('downloader.navigate');
           dlBtn.disabled = true;
+          setQueueEnabled(false);
           return;
         }
 
@@ -254,6 +269,7 @@ export function getDownloaderOverlayScript(): string {
         trackDot.className = 'sc-overlay-status-dot green';
         trackText.textContent = currentTrack.title + ' — ' + currentTrack.artist;
         dlBtn.disabled = false;
+        setQueueEnabled(true);
 
         api.downloaderResolve(trackUrl).then(function(meta) {
           if (seq !== detectSeq || !currentTrack) return;

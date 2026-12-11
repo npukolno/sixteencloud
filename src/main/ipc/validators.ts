@@ -31,9 +31,52 @@ export const READ_ONLY_STORE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
-  'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'player.skipPromoted', 'player.skipPreviews',
-  'player.notifications', 'player.scrobble', 'player.resume',
+  'firstLaunch', 'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'settings.startMinimized',
+  'settings.launchOnStartup', 'settings.autoUpdate', 'player.skipPromoted', 'player.skipPreviews',
+  'player.notifications', 'player.scrobble', 'player.resume', 'geoBypass.enabled', 'adblocker.enabled',
+  'discordRp.enabled', 'discordRp.showArtist', 'discordRp.showTime', 'discordRp.displayWhenPaused',
+  'discordRp.displaySmallIcon', 'discordRp.displayButtons', 'discordRp.useArtistName', 'discordRp.enablePreview',
+  'history.enabled', 'offlineCache.enabled', 'offlineCache.autoCache',
 ]);
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+const isStringList = (v: unknown, maxItems: number, maxLen: number): boolean =>
+  Array.isArray(v) && v.length <= maxItems && v.every((s) => typeof s === 'string' && s.length <= maxLen);
+
+/** Saved custom themes: `custom_<id>` → { name, palette of hex colours }. */
+export function isCustomThemeMap(v: unknown): boolean {
+  if (!isPlainObject(v)) return false;
+  const ids = Object.keys(v);
+  if (ids.length > 200) return false;
+  return ids.every((id) => {
+    const theme = v[id];
+    if (!/^custom_[a-zA-Z0-9_-]{1,80}$/.test(id) || !isPlainObject(theme)) return false;
+    if (typeof theme.name !== 'string' || !theme.name.trim() || theme.name.length > 80) return false;
+    const palette = theme.palette;
+    return isPlainObject(palette) && Object.keys(palette).length <= 16 &&
+      Object.values(palette).every((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c));
+  });
+}
+
+/** Writable child keys of a parent key (`settings` → `settings.accentColor`, …). */
+function childKeys(key: string): string[] {
+  return [...STORE_KEYS].filter((k) => k.startsWith(`${key}.`) && !k.slice(key.length + 1).includes('.'));
+}
+
+/**
+ * Writing a whole parent object must pass the same checks as writing each
+ * field: every field has to be a known, writable child key with a valid value.
+ */
+function validateParentValue(key: string, value: unknown): void {
+  if (!isPlainObject(value)) throw new Error(`Invalid ${key} settings`);
+  const children = new Set(childKeys(key));
+  for (const [field, entry] of Object.entries(value)) {
+    const child = `${key}.${field}`;
+    if (!children.has(child) || READ_ONLY_STORE_KEYS.has(child)) throw new Error(`Unknown or read-only field ${child}`);
+    validateStoreValue(child, entry);
+  }
+}
 
 export function validateStoreKey(key: unknown): asserts key is string {
   if (typeof key !== 'string' || !STORE_KEYS.has(key)) throw new Error('Unknown store key');
@@ -49,19 +92,15 @@ const NETWORK_FIELDS: Record<string, (value: unknown) => boolean> = {
 };
 
 function validateNetworkValue(key: string, value: unknown): void {
-  if (key === 'network') {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid network settings');
-    for (const [field, entry] of Object.entries(value)) validateNetworkValue(`network.${field}`, entry);
-    return;
-  }
   const check = NETWORK_FIELDS[key.slice('network.'.length)];
   if (!check || !check(value)) throw new Error('Invalid network setting');
 }
 
 export function validateStoreValue(key: string, value: unknown): void {
-  if (key === 'network' || key.startsWith('network.')) validateNetworkValue(key, value);
+  if (childKeys(key).length) validateParentValue(key, value);
+  if (key.startsWith('network.')) validateNetworkValue(key, value);
   if (key === 'language' && value !== 'en' && value !== 'ru') throw new Error('Invalid language');
-  if (key === 'downloader.quality' && value !== '128' && value !== '256' && value !== '320' && value !== 'original') throw new Error('Invalid quality');
+  if (key === 'downloader.quality' && value !== '128' && value !== 'original') throw new Error('Invalid quality');
   if (key === 'geoBypass.proxyUrl' && value !== '' && (typeof value !== 'string' || value.length > 2048 || !/^(https?|socks5):\/\//i.test(value))) {
     throw new Error('Invalid proxy URL');
   }
@@ -69,6 +108,13 @@ export function validateStoreValue(key: string, value: unknown): void {
     throw new Error('Invalid accent color');
   }
   if (BOOLEAN_KEYS.has(key) && typeof value !== 'boolean') throw new Error('Invalid flag');
+  if (key === 'geoBypass.spoofCountry' && (typeof value !== 'string' || !/^[A-Z]{2}$/.test(value))) throw new Error('Invalid country');
+  if ((key === 'adblocker.customRules' || key === 'adblocker.whitelist') && !isStringList(value, 2000, 500)) {
+    throw new Error('Invalid adblocker list');
+  }
+  if (key === 'themes.active' && (typeof value !== 'string' || !value || value.length > 100)) throw new Error('Invalid theme');
+  if (key === 'themes.custom' && !isCustomThemeMap(value)) throw new Error('Invalid custom themes');
+  if (key === 'customCss.code' && (typeof value !== 'string' || value.length > 500_000)) throw new Error('Invalid custom CSS');
   if (key === 'player.speed' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0.25 || value > 3)) {
     throw new Error('Invalid speed');
   }
@@ -111,9 +157,6 @@ export function validateStoreValue(key: string, value: unknown): void {
     }
   }
   if (key === 'sidebar.bookmarks' && !isBookmarkList(value)) throw new Error('Invalid bookmarks');
-  if (key === 'sidebar' && (!value || typeof value !== 'object' || !isBookmarkList((value as { bookmarks?: unknown }).bookmarks))) {
-    throw new Error('Invalid sidebar state');
-  }
   if (key === 'audioFx' && !isAudioFxState(value)) throw new Error('Invalid audio effects state');
   if (key === 'visualizer') {
     // lyricsRing: removed feature, still present in older configs that the
@@ -186,7 +229,11 @@ export function isHlsPlaylistBuffer(buf: Uint8Array): boolean {
 
 /** A file name safe on Windows, macOS and Linux (no path separators or reserved characters). */
 export function safeFileName(name: string, max = 200): string {
-  return name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').substring(0, max);
+  // Windows also refuses names ending in a dot or space and the device names
+  // (CON, NUL, COM1…), with or without an extension.
+  let safe = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').substring(0, max).replace(/[. ]+$/, '');
+  if (/^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\.|$)/i.test(safe)) safe = `_${safe}`;
+  return safe || '_';
 }
 
 /** SoundCloud artwork URL rewritten to the 500x500 variant used for ID3 covers. */

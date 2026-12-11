@@ -194,6 +194,9 @@ api.onUpdate((info) => {
   state = info;
   (els.like as HTMLButtonElement).disabled = info.source === 'offline';
   (els.lyrics as HTMLButtonElement).disabled = info.source === 'offline';
+  // Nothing loaded in the player: the transport buttons have nothing to act on.
+  const empty = !info.title;
+  for (const button of [els.prev, els.play, els.next]) (button as HTMLButtonElement).disabled = empty;
   duration = info.duration || 0;
   paintText();
   if (now >= pendingPlayUntil) paintPlay(!!info.isPlaying);

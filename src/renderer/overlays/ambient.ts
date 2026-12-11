@@ -117,7 +117,7 @@ export function getAmbientScript(): string {
       })();
       // Cheap safety net for covers that arrive late and for visualizer
       // toggles; refresh() is change-gated, so this does almost nothing.
-      setInterval(function() { if (!document.hidden) refresh(false); }, 4000);
+      window.__scEvery(function() { refresh(false); }, 4000);
 
       if (api && typeof api.storeGet === 'function') {
         api.storeGet('settings').then(function(s) {

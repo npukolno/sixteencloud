@@ -171,6 +171,16 @@ function sourcePageUrl(ref: SourceRef): string {
   }
 }
 
+/** Library pages (likes, profile) are not playlist links, but the site still says which service it is. */
+function serviceForPage(url: string): string | undefined {
+  let host = '';
+  try { host = new URL(url).hostname.replace(/^(www|m)\./, ''); } catch { return undefined; }
+  return IMPORT_SERVICES.find(service => [service.likesUrl, service.loginUrl].some(u => {
+    const base = new URL(u).hostname.replace(/^(www|m|music|passport|accounts|account)\./, '');
+    return host === base || host.endsWith(`.${base}`);
+  }))?.id;
+}
+
 // --- Browser window: pages that render client-side or need the user signed in ---
 
 let importWindow: BrowserWindow | null = null;
@@ -292,9 +302,10 @@ const COLLECT_SCRIPT = `(async function(scroll) {
       if (found.size === last) still++; else { still = 0; last = found.size; }
     }
   }
+  // The page heading first: on library pages og:title is often the account name, not the list.
   var og = document.querySelector('meta[property="og:title"]');
   var heading = document.querySelector('main h1, [role="main"] h1') || document.querySelector('h1');
-  return { name: ((og && og.getAttribute('content')) || (heading && heading.textContent) || document.title || '').trim().slice(0, 100), tracks: Array.from(found.values()).slice(0, ${MAX_IMPORT_TRACKS}), html: document.documentElement.outerHTML.slice(0, ${MAX_PAGE_BYTES}) };
+  return { name: ((heading && heading.textContent) || (og && og.getAttribute('content')) || document.title || '').trim().slice(0, 100), tracks: Array.from(found.values()).slice(0, ${MAX_IMPORT_TRACKS}), html: document.documentElement.outerHTML.slice(0, ${MAX_PAGE_BYTES}) };
 })`;
 
 export async function extractFromWindow(win: BrowserWindow, scroll: boolean): Promise<ParsedImport | null> {
@@ -307,7 +318,8 @@ export async function extractFromWindow(win: BrowserWindow, scroll: boolean): Pr
   const fromPage = parsePage(detectSource(url)?.service || 'web', String(result?.html || ''));
   const clean = (t: SourceTrack) => ({ title: String(t.title || '').slice(0, 300), artist: String(t.artist || '').slice(0, 300), durationMs: Number(t.durationMs) > 0 ? Number(t.durationMs) : undefined });
   const scraped = Array.isArray(result?.tracks) ? result.tracks.map(clean).filter(t => t.title) : [];
-  const best = fromPage && fromPage.tracks.length >= scraped.length ? fromPage : { name: String(result?.name || ''), tracks: scraped };
+  const pageName = String(result?.name || '').trim();
+  const best = fromPage && fromPage.tracks.length >= scraped.length ? { ...fromPage, name: pageName || fromPage.name } : { name: pageName, tracks: scraped };
   return best.tracks.length ? best : null;
 }
 
@@ -503,7 +515,8 @@ export function setupPlaylistImportIPC(mainWindow: BrowserWindow): void {
     try {
       const parsed = await extractFromWindow(win, true);
       if (!parsed) return { error: 'No tracks were found on the open page', code: 'no-tracks' };
-      return { service: detectSource(win.webContents.getURL())?.service || 'web', playlists: [parsed] };
+      const url = win.webContents.getURL();
+      return { service: detectSource(url)?.service || serviceForPage(url) || 'web', playlists: [parsed] };
     } catch (error) { return errorResult(error); } finally { clearInterval(ticker); }
   });
 

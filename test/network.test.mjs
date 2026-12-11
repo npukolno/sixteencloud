@@ -226,6 +226,33 @@ test('the alias tunnel names the alias in TLS and keeps the real Host header', a
   }
 });
 
+test('the alias tunnel gives up on an upstream that never finishes the TLS handshake', async () => {
+  const { createLocalIdentity } = await import('../dist/main/self-signed.js');
+  const frontId = createLocalIdentity(['real.test']);
+  const held = [];
+  const silent = net.createServer(socket => held.push(socket));
+  silent.listen(0, '127.0.0.1');
+  await once(silent, 'listening');
+  const failures = [];
+  const proxy = await startAntiDpiProxy({
+    resolve: async () => ['127.0.0.1'], strategy: () => 'alias', identity: frontId, allowLoopback: true,
+    alias: () => 'alias.test', handshakeTimeoutMs: 150, onFailure: host => failures.push(host),
+    connect: () => new Promise(resolve => { const s = net.connect(silent.address().port, '127.0.0.1', () => resolve(s)); }),
+  });
+  try {
+    const raw = net.connect(proxy.port, '127.0.0.1');
+    await once(raw, 'connect');
+    raw.write('CONNECT real.test:443 HTTP/1.1\r\nHost: real.test:443\r\n\r\n');
+    // The stalled tunnel is torn down: the client sees its connection close.
+    await once(raw, 'close');
+    assert.deepEqual(failures, ['real.test']);
+  } finally {
+    held.forEach(s => s.destroy());
+    await proxy.close();
+    silent.close();
+  }
+});
+
 test('the upstream dialer authenticates to SOCKS5 and HTTP proxies', async () => {
   const { dialThroughProxy, proxyNeedsBridge } = await import('../dist/main/upstream.js');
   assert.equal(proxyNeedsBridge('socks5://u:p@h:1'), true);

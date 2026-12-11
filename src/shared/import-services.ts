@@ -5,16 +5,15 @@
 export interface ImportService {
   id: string;
   name: string;
-  /** Brand background and foreground for the connect button. */
+  /** Brand colour (the logo tile) and the glyph colour on it. */
   color: string;
   ink: string;
   /** 24x24 glyph, used when there is no brand icon file. */
   logo: string;
   /** Official icon in assets/brands, shown instead of the glyph. */
   icon?: string;
-  /** Background behind the icon or glyph, and the glyph colour (default: ink). */
+  /** Tile behind an icon file that is not a full app icon (default: none, the icon fills the tile). */
   logoBg?: string;
-  logoInk?: string;
   loginUrl: string;
   likesUrl: string;
   playlistsUrl: string;
@@ -37,7 +36,7 @@ export const IMPORT_SERVICES: readonly ImportService[] = [
     session: { url: 'https://vk.com', name: 'remixsid' },
   },
   {
-    id: 'spotify', name: 'Spotify', color: '#1DB954', ink: '#000000', logoInk: '#FFFFFF',
+    id: 'spotify', name: 'Spotify', color: '#1DB954', ink: '#000000',
     logo: '<circle cx="12" cy="12" r="9.5" fill="currentColor"/><path d="M7 9.4c3.6-1.1 7.6-.8 10.4.9M7.6 12.4c3-.8 6.2-.5 8.6.9M8.2 15.2c2.4-.6 4.7-.4 6.6.7" fill="none" stroke="#1DB954" stroke-width="1.7" stroke-linecap="round"/>',
     loginUrl: 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2Fcollection%2Ftracks',
     likesUrl: 'https://open.spotify.com/collection/tracks', playlistsUrl: 'https://open.spotify.com/collection/playlists',
