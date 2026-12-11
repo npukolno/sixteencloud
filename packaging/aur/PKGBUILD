@@ -1,0 +1,29 @@
+# Maintainer: ocb2016 <ocb2016@users.noreply.github.com>
+pkgname=sixteencloud-bin
+pkgver=3.1.1
+pkgrel=1
+pkgdesc='SoundCloud desktop client with synced lyrics, an equalizer and offline playback'
+arch=('x86_64')
+url='https://sixteencloud.ocb2016.me/'
+license=('MIT')
+depends=('alsa-lib' 'gtk3' 'hicolor-icon-theme' 'libnotify' 'libxss' 'nss' 'xdg-utils')
+optdepends=('libappindicator-gtk3: system tray integration'
+            'libpulse: PulseAudio integration'
+            'libsecret: desktop keyring integration')
+provides=("sixteencloud=$pkgver")
+conflicts=('sixteencloud')
+options=('!strip')
+
+_archive="SixteenCloud.Setup.$pkgver.pacman"
+source=("https://github.com/npukolno/sixteencloud/releases/download/v$pkgver/$_archive"
+        "sixteencloud-$pkgver.LICENSE::https://raw.githubusercontent.com/npukolno/sixteencloud/v$pkgver/LICENSE")
+noextract=("$_archive")
+sha256sums=('50883f72f408232e6306a45dabd10931161bb544979dca9b87ab117e8d08194b'
+            '6845dfeddd54b45897bb22f42c070f4a155dd9fa3f5e7d2b0003e0781f0d83f9')
+
+package() {
+  bsdtar -xf "$srcdir/$_archive" -C "$pkgdir" opt usr
+  install -d "$pkgdir/usr/bin"
+  ln -s /opt/SixteenCloud/sixteencloud "$pkgdir/usr/bin/sixteencloud"
+  install -Dm644 "$srcdir/sixteencloud-$pkgver.LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
