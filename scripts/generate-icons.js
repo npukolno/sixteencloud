@@ -6,7 +6,7 @@ const SVG_DARK = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_dark.svg
 const ICONS_DIR = path.join(__dirname, '..', 'assets', 'icons');
 const ASSETS_DIR = path.join(__dirname, '..', 'assets');
 
-const SIZES = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
+const SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024];
 
 function requiredFiles() {
   const iconFiles = SIZES.map(size => path.join(ICONS_DIR, `icon-${size}.png`));
@@ -114,7 +114,8 @@ async function main() {
   // Generate ICO from multiple sizes using png-to-ico
   try {
     const pngToIco = require('png-to-ico');
-    const icoSizes = [16, 32, 48, 64, 128, 256];
+    // 20, 24 and 40 px: tray and title-bar sizes at 125%, 150% and 250% scaling.
+    const icoSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
     const pngBuffers = icoSizes.map(s =>
       fs.readFileSync(path.join(ICONS_DIR, `icon-${s}.png`))
     );

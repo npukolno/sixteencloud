@@ -12,7 +12,9 @@ export function setMiniPlayerToggle(fn: () => void): void {
 }
 
 export function createTray(mainWindow: BrowserWindow, openOfflinePlayer: () => void): Tray {
-  const iconPath = path.join(__dirname, '../../assets/icons/icon.png');
+  // Windows draws the tray icon at 16-40 px depending on scaling; the .ico carries
+  // each size pre-rendered, a single 256 px PNG gets shrunk and blurred.
+  const iconPath = path.join(__dirname, '../../assets/icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png');
   let icon: NativeImage;
   try {
     icon = nativeImage.createFromPath(iconPath);
