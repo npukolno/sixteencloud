@@ -1367,8 +1367,12 @@ button {
     gap: 16px;
   }
 
+  .hero-buttons {
+    gap: 8px;
+  }
+
   .hero-buttons .button {
-    padding-inline: 14px;
+    padding-inline: 8px;
   }
 
   .section {
