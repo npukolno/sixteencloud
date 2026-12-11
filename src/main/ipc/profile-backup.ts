@@ -7,7 +7,7 @@
 // whitelisted keys and runs every value through the same validateStoreValue
 // the renderer's store:set goes through, plus a shape check per key.
 
-import { READ_ONLY_STORE_KEYS, STORE_KEYS, validateStoreValue } from './validators';
+import { READ_ONLY_STORE_KEYS, STORE_KEYS, isCustomThemeMap, validateStoreValue } from './validators';
 
 export const PROFILE_KIND = 'sixteencloud-settings';
 export const PROFILE_VERSION = 1;
@@ -22,21 +22,6 @@ const num = (min: number, max: number): Shape => (v) => typeof v === 'number' &&
 const strList = (maxItems: number, maxLen: number): Shape => (v) =>
   Array.isArray(v) && v.length <= maxItems && v.every((s) => typeof s === 'string' && s.length <= maxLen);
 const plainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const HEX = /^#[0-9a-f]{3,8}$/i;
-
-const customThemes: Shape = (v) => {
-  if (!plainObject(v)) return false;
-  const ids = Object.keys(v);
-  if (ids.length > 200) return false;
-  return ids.every((id) => {
-    const theme = v[id];
-    if (!/^custom_[a-zA-Z0-9_-]{1,80}$/.test(id) || !plainObject(theme)) return false;
-    if (typeof theme.name !== 'string' || !theme.name.trim() || theme.name.length > 80) return false;
-    const palette = theme.palette;
-    return plainObject(palette) && Object.keys(palette).length <= 16 &&
-      Object.values(palette).every((c) => typeof c === 'string' && HEX.test(c));
-  });
-};
 
 const discordRp: Shape = (v) => plainObject(v) && Object.keys(v).length <= 20 && Object.values(v).every((x) => typeof x === 'boolean');
 
@@ -66,7 +51,7 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'player.reposts': str(16),
   'lyrics.fontSize': num(8, 72),
   'themes.active': str(100),
-  'themes.custom': customThemes,
+  'themes.custom': isCustomThemeMap,
   'customCss.code': str(500_000),
   'equalizer': plainObject,
   'audioFx': audioFx,
@@ -90,7 +75,7 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'offlineCache.maxSizeMB': num(50, 2048),
   'history.enabled': bool,
   'history.maxTracks': num(0, 10000),
-  'downloader.quality': (v) => v === '128' || v === '256' || v === '320' || v === 'original',
+  'downloader.quality': (v) => v === '128' || v === 'original',
 };
 
 export const PROFILE_KEYS: readonly string[] = Object.keys(PROFILE_SCHEMA);

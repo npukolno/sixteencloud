@@ -4,10 +4,10 @@ import { t } from '../../shared/i18n';
 import { isTrustedSoundCloudUrl } from '../../shared/security';
 import { clickScript } from '../../shared/sc-selectors';
 import { getCoverPalette } from '../cover-palette';
+import { updateAdLists } from '../adblocker';
 import { checkForUpdatesManual } from '../updater';
 import { applyNetworkSettings, withProxyRoute } from '../network';
 import { assertMainRenderer } from './guard';
-import { eFetch } from './net';
 import { getStore, setSecret } from './store';
 
 const PROXY_RE = /^(https?|socks5):\/\//i;
@@ -66,22 +66,9 @@ export function setupAppIPC(mainWindow: BrowserWindow): void {
     store.set('adblocker.enabled', enabled === true);
   });
 
-  ipcMain.handle(IPC_CHANNELS.AD_UPDATE_LISTS, async (event) => {
+  ipcMain.handle(IPC_CHANNELS.AD_UPDATE_LISTS, (event) => {
     assertMainRenderer(event, mainWindow);
-    try {
-      const response = await eFetch('https://raw.githubusercontent.com/ocb2016/ocbbio/main/adlist.json');
-      let remoteDomains: string[] = [];
-      if (response.ok) {
-        const data = await response.json() as { domains?: unknown; list?: unknown };
-        const list = Array.isArray(data.domains) ? data.domains : Array.isArray(data.list) ? data.list : [];
-        remoteDomains = list.filter((d): d is string => typeof d === 'string' && d.length < 256).slice(0, 20000);
-      }
-      store.set('adblocker.remoteDomains', remoteDomains);
-      store.set('adblocker.lastUpdated', new Date().toISOString());
-      return { success: true, count: remoteDomains.length };
-    } catch (error) {
-      return { success: false, error: (error as Error).message };
-    }
+    return updateAdLists();
   });
 
   ipcMain.handle(IPC_CHANNELS.GEO_SET_PROXY, async (event, proxyUrl: string, country: string) => {

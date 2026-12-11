@@ -127,9 +127,9 @@ export function getDynamicAccentScript(): string {
           if (enabled) {
             lastArt = null;
             poll();
-            if (!pollTimer) pollTimer = setInterval(poll, 400);
+            if (!pollTimer) pollTimer = window.__scEvery(poll, 2000);
           } else {
-            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            if (pollTimer) { pollTimer(); pollTimer = null; }
             loadBaseline(function() { var b = parse(baseline); if (b) tweenTo(b); });
           }
         },

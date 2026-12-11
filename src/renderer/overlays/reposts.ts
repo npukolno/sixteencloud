@@ -69,7 +69,7 @@ export function getRepostsScript(): string {
       if (api && typeof api.storeGet === 'function') {
         api.storeGet('player.reposts').then(function(v) { set(v || 'show'); }).catch(function() {});
       }
-      setInterval(scan, 1500);
+      window.__scEvery(scan, 1500);
     })();
   `;
 }

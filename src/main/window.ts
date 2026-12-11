@@ -2,7 +2,7 @@ import { BrowserWindow, session, shell } from 'electron';
 import path from 'path';
 import { CHROME_UA, SOUNDCLOUD_URL, WINDOW_CONFIG } from '../shared/constants';
 import { UA_SUMMARY } from '../shared/user-agent';
-import { isSafeExternalUrl, isTrustedOAuthUrl, isTrustedSoundCloudUrl } from '../shared/security';
+import { isSafeExternalUrl, isTrustedOAuthUrl, isTrustedSoundCloudUrl, mainWindowNavigateDecision, mainWindowOpenDecision } from '../shared/security';
 import { getStore } from './ipc';
 import { AUTH_PRELOAD, trackAuthWindow } from './auth-windows';
 import { logInfo, logWarn } from './logger';
@@ -65,9 +65,9 @@ function openAuthPopup(win: BrowserWindow, url: string): void {
 
 function installNavigationGuards(win: BrowserWindow): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
-    // about:blank popups are intermediate OAuth steps that SoundCloud later
-    // navigates to the provider. They must not inherit the privileged preload.
-    if (url === 'about:blank') {
+    const decision = mainWindowOpenDecision(url);
+    // about:blank popups must not inherit the privileged preload.
+    if (decision === 'auth-blank') {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
@@ -77,26 +77,21 @@ function installNavigationGuards(win: BrowserWindow): void {
       };
     }
     try {
-      if (isTrustedSoundCloudUrl(url)) {
-        win.loadURL(url);
-        return { action: 'deny' };
-      }
-      if (isTrustedOAuthUrl(url)) {
-        openAuthPopup(win, url);
-        return { action: 'deny' };
-      }
+      if (decision === 'load-in-main') win.loadURL(url);
+      else if (decision === 'oauth-popup') openAuthPopup(win, url);
+      else if (decision === 'external') shell.openExternal(url).catch(() => {});
     } catch (e: any) {
       logWarn('Invalid URL in window open handler:', e?.message);
     }
-    if (isSafeExternalUrl(url)) shell.openExternal(url).catch(() => {});
     return { action: 'deny' };
   });
 
   // Never let the privileged main window navigate to arbitrary content.
   win.webContents.on('will-navigate', (event, url) => {
-    if (url === 'about:blank' || isTrustedSoundCloudUrl(url)) return;
+    const decision = mainWindowNavigateDecision(url);
+    if (decision === 'allow') return;
     event.preventDefault();
-    if (isSafeExternalUrl(url)) shell.openExternal(url).catch(() => {});
+    if (decision === 'external') shell.openExternal(url).catch(() => {});
   });
 
   // about:blank popups that later navigate to an OAuth provider.
@@ -110,13 +105,22 @@ function installNavigationGuards(win: BrowserWindow): void {
   });
 }
 
-function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void): void {
+/** Returns whether the current main-frame load failed (Chromium's error page is showing). */
+function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void, onLoaded?: () => void): () => boolean {
   let loadFailureCount = 0;
   let waitingForReconnect = false;
+  // Chromium commits its error page under the failed URL and then fires
+  // did-finish-load for it; that is not SoundCloud coming back.
+  let currentLoadFailed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) currentLoadFailed = false;
+  });
   win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
     // Aborted requests (user navigated away) and subframe errors are normal.
-    if (errorCode === -3 || !isMainFrame || waitingForReconnect) return;
+    if (errorCode === -3 || !isMainFrame) return;
+    currentLoadFailed = true;
+    if (waitingForReconnect) return;
     loadFailureCount += 1;
     if ([-106, -105, -109, -118].includes(errorCode) || loadFailureCount === 3) {
       clearTimeout(retry);
@@ -129,14 +133,14 @@ function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void): vo
     retry = setTimeout(() => { if (!win.isDestroyed()) void win.loadURL(SOUNDCLOUD_URL).catch(() => {}); }, 2000);
   });
   win.webContents.on('did-finish-load', () => {
-    const url = win.webContents.getURL();
-    if (isTrustedSoundCloudUrl(url)) {
-      clearTimeout(retry);
-      loadFailureCount = 0;
-      waitingForReconnect = false;
-    }
+    if (currentLoadFailed || !isTrustedSoundCloudUrl(win.webContents.getURL())) return;
+    clearTimeout(retry);
+    loadFailureCount = 0;
+    waitingForReconnect = false;
+    onLoaded?.();
   });
   win.once('closed', () => clearTimeout(retry));
+  return () => currentLoadFailed;
 }
 
 export interface MainWindowOptions {
@@ -196,8 +200,10 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
   let overlaysReady = false;
   let revealed = false;
   let networkUnavailable = false;
+  let loadFailed = () => false;
   const reveal = () => {
-    if (revealed || networkUnavailable || win.isDestroyed()) return;
+    // Never reveal Chromium's error page; a later successful load reveals the window.
+    if (revealed || networkUnavailable || loadFailed() || win.isDestroyed()) return;
     revealed = true;
     logInfo(`[SixteenCloud] Window ready after ${Date.now() - shownAt} ms`);
     fadeOutSplash(splash);
@@ -213,14 +219,12 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
     if (painted && overlaysReady) reveal();
   };
   const onUnavailable = opts.onUnavailable;
-  installLoadRecovery(win, onUnavailable && (() => {
+  loadFailed = installLoadRecovery(win, onUnavailable && (() => {
     networkUnavailable = true;
     fadeOutSplash(splash);
     splash = null;
     onUnavailable();
-  }));
-  win.webContents.on('did-finish-load', () => {
-    if (!networkUnavailable || !isTrustedSoundCloudUrl(win.webContents.getURL())) return;
+  }), () => {
     networkUnavailable = false;
     revealWhenReady();
   });

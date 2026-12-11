@@ -12,7 +12,7 @@ import { ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../../shared/constants';
 import { detectLang, modelsForLyrics, parseLyrics, suspiciousLines } from '../../shared/lyricsync/text';
 import { logWarn } from '../logger';
-import { resolveFfmpegPath } from '../ipc/downloader';
+import { prepareAudioInput, resolveFfmpegPath } from '../ipc/downloader';
 import { assertMainRenderer, safeSend } from '../ipc/guard';
 import { setLocalLyricsProvider, updateLyricsPref } from '../ipc/lyrics';
 import { eFetch, readFileHead, streamResponseToFile } from '../ipc/net';
@@ -175,15 +175,18 @@ export function setupLyricsyncIPC(mainWindow: BrowserWindow): void {
     if (!resp.ok) throw Object.assign(new Error(`audio download failed: HTTP ${resp.status}`), { code: 'fetch' });
     await streamResponseToFile(resp, raw, MAX_AUDIO_BYTES);
     if (!isHlsPlaylistBuffer(readFileHead(raw, 16))) return { file: raw };
-    // HLS: let ffmpeg fetch the segments once into one local file
+    // HLS: fetch the segments through the app session, then join them into one local file
+    const input = await prepareAudioInput(raw, resp.url || audioUrl, { maxBytes: MAX_AUDIO_BYTES, signal });
     const out = path.join(tmpDir, `${j.id}.mka`);
     try {
-      await runFfmpeg(['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,http,https,tcp,tls,crypto', '-f', 'hls', '-i', raw, '-vn', '-c:a', 'copy', '-y', out], signal);
+      await runFfmpeg(['-v', 'error', '-nostdin', ...input.args, '-vn', '-c:a', 'copy', '-y', out], signal);
     } catch {
       signal.throwIfAborted();
       const wav = path.join(tmpDir, `${j.id}.wav`);
-      await runFfmpeg(['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,http,https,tcp,tls,crypto', '-f', 'hls', '-i', raw, '-vn', '-ac', '2', '-ar', '44100', '-y', wav], signal);
+      await runFfmpeg(['-v', 'error', '-nostdin', ...input.args, '-vn', '-ac', '2', '-ar', '44100', '-y', wav], signal);
       return { file: wav };
+    } finally {
+      input.cleanup();
     }
     return { file: out };
   }

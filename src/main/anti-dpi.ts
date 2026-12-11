@@ -28,6 +28,8 @@ export interface AntiDpiOptions {
   upstreamTls?: tls.ConnectionOptions;
   /** Tests only: alias lookup (defaults to SNI_ALIASES). */
   alias?: (host: string) => string | null;
+  /** Tests only: how long the alias tunnel waits for the upstream TLS handshake. */
+  handshakeTimeoutMs?: number;
 }
 
 export interface AntiDpiStats { connections: number; split: number; aliased: number; failed: number }
@@ -116,7 +118,13 @@ export function startAntiDpiProxy(options: AntiDpiOptions): Promise<AntiDpiProxy
     upstream.on('error', close);
     upstream.on('close', close);
     client.on('close', close);
-    await new Promise<void>((resolve, reject) => { upstream.once('secureConnect', () => resolve()); upstream.once('error', reject); });
+    // connect()'s timeout is cleared once TCP is up; a host that then stalls
+    // the handshake must not hold both sockets forever.
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => upstream.destroy(new Error('TLS handshake timeout')), options.handshakeTimeoutMs ?? CONNECT_TIMEOUT_MS);
+      upstream.once('secureConnect', () => { clearTimeout(timer); resolve(); });
+      upstream.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
     if (client.destroyed) { close(); return; }
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
     const front = new tls.TLSSocket(client, { isServer: true, key: identity.key, cert: identity.cert, ALPNProtocols: ['http/1.1'] });

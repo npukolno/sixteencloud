@@ -3,16 +3,25 @@ import fs from 'fs';
 import path from 'path';
 import { IMPORT_SERVICES, type ImportService } from '../../shared/import-services';
 
-/** The service's own icon (assets/brands) as a data URL, or its fallback glyph. */
+/**
+ * Every service gets the same 36 px rounded tile. A full app icon (Apple
+ * Music, Zvuk) fills it; any other icon or glyph sits on the brand colour.
+ * The card itself stays neutral, so six brand colours do not compete.
+ */
 function serviceLogo(service: ImportService): string {
   if (service.icon) {
     try {
       const svg = fs.readFileSync(path.join(__dirname, '../../../assets/brands', service.icon));
-      return `<img src="data:image/svg+xml;base64,${svg.toString('base64')}" alt="">`;
+      const app = !service.logoBg;
+      return `<span class="sc-imp-service-logo${app ? ' app' : ''}"${app ? '' : ` style="background:${service.logoBg}"`}>` +
+        `<img src="data:image/svg+xml;base64,${svg.toString('base64')}" alt=""></span>`;
     } catch { /* fall back to the glyph */ }
   }
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${service.logoInk || service.ink}">${service.logo}</svg>`;
+  return `<span class="sc-imp-service-logo" style="background:${service.color};color:${service.ink}">` +
+    `<svg viewBox="0 0 24 24" aria-hidden="true">${service.logo}</svg></span>`;
 }
+
+const LOGOUT_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg>';
 
 export function getImportOverlayHTML(): string {
   return `
@@ -20,29 +29,38 @@ export function getImportOverlayHTML(): string {
       <h2>${t('import.title')}</h2>
     </div>
     <div class="sc-overlay-body">
+      <ol class="sc-imp-steps" id="sc-imp-steps">
+        <li data-step="1" aria-current="step"><span>1</span>${t('import.step_source')}</li>
+        <li data-step="2"><span>2</span>${t('import.step_match')}</li>
+        <li data-step="3"><span>3</span>${t('import.step_create')}</li>
+      </ol>
+
       <div class="sc-overlay-group">
         <span class="sc-overlay-label">${t('import.accounts_title')}</span>
         <div class="sc-imp-accounts">
           ${IMPORT_SERVICES.map(service => `
-          <div class="sc-imp-service" data-service="${service.id}" style="--brand:${service.color};--ink:${service.ink}">
-            <button type="button" class="sc-imp-service-main" data-action="main">
-              <span class="sc-imp-service-logo${service.icon && !service.logoBg ? ' app' : ''}"${service.logoBg ? ` style="background:${service.logoBg}"` : ''}>${serviceLogo(service)}</span>
-              <span class="sc-imp-service-text"><span class="sc-imp-service-name">${service.name}</span><span class="sc-imp-service-state">${t('import.connect')}</span></span>
-            </button>
-            <div class="sc-imp-service-actions" hidden>
-              <button type="button" data-action="likes">${t('import.likes')}</button>
-              <button type="button" data-action="playlists">${t('import.playlists')}</button>
-              <button type="button" data-action="logout" aria-label="${t('import.logout')}" title="${t('import.logout')}">${t('import.logout')}</button>
+          <div class="sc-imp-service" data-service="${service.id}">
+            <div class="sc-imp-service-head">
+              ${serviceLogo(service)}
+              <span class="sc-imp-service-text"><span class="sc-imp-service-name">${service.name}</span><span class="sc-imp-service-state">${t('import.not_connected')}</span></span>
+              <button type="button" class="sc-imp-logout" data-action="logout" aria-label="${t('import.logout')}" title="${t('import.logout')}" hidden>${LOGOUT_ICON}</button>
+            </div>
+            <div class="sc-imp-service-actions">
+              <button type="button" class="sc-overlay-btn sc-overlay-btn-secondary" data-action="main">${t('import.connect')}</button>
+              <button type="button" class="sc-overlay-btn sc-overlay-btn-secondary" data-action="likes" hidden>${t('import.likes')}</button>
+              <button type="button" class="sc-overlay-btn sc-overlay-btn-secondary" data-action="playlists" hidden>${t('import.playlists')}</button>
             </div>
           </div>`).join('')}
         </div>
         <div class="sc-overlay-hint">${t('import.accounts_hint')}</div>
       </div>
 
+      <div class="sc-imp-or" role="separator"><span>${t('import.or')}</span></div>
+
       <div class="sc-overlay-group">
         <span class="sc-overlay-label">${t('import.by_link')}</span>
+        <textarea id="sc-imp-input" class="sc-overlay-input" rows="3" style="resize: vertical; min-height: 72px;" placeholder="${t('import.placeholder')}"></textarea>
         <div class="sc-overlay-hint">${t('import.sources')}</div>
-        <textarea id="sc-imp-input" class="sc-overlay-input" rows="4" style="resize: vertical; min-height: 84px;" placeholder="${t('import.placeholder')}"></textarea>
         <div style="display: flex; gap: 8px; margin-top: 10px;">
           <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-imp-load" style="flex: 1">${t('import.load')}</button>
           <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-imp-file">${t('import.open_file')}</button>
@@ -59,11 +77,13 @@ export function getImportOverlayHTML(): string {
 
       <div class="sc-overlay-hint" id="sc-imp-status" role="status" aria-live="polite"></div>
 
-      <div class="sc-overlay-group" id="sc-imp-loaded" hidden>
+      <div class="sc-overlay-group sc-imp-stage" id="sc-imp-loaded" hidden>
+        <h3 class="sc-imp-stage-title">${t('import.step_match')}</h3>
         <select class="sc-overlay-select" id="sc-imp-playlist" hidden></select>
         <span class="sc-overlay-label">${t('import.name')}</span>
         <input type="text" class="sc-overlay-input" id="sc-imp-name" maxlength="100">
         <div class="sc-overlay-hint" id="sc-imp-summary"></div>
+        <ol class="sc-imp-preview" id="sc-imp-preview"></ol>
         <div style="display: flex; gap: 8px; margin-top: 8px;">
           <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-imp-match" style="flex: 1">${t('import.match')}</button>
           <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-imp-cancel" hidden>${t('import.cancel')}</button>
@@ -71,7 +91,8 @@ export function getImportOverlayHTML(): string {
         <progress id="sc-imp-progress" max="1" value="0" style="width: 100%; margin-top: 8px;" hidden></progress>
       </div>
 
-      <div class="sc-overlay-group" id="sc-imp-results" hidden>
+      <div class="sc-overlay-group sc-imp-stage" id="sc-imp-results" hidden>
+        <h3 class="sc-imp-stage-title">${t('import.step_create')}</h3>
         <div class="sc-overlay-hint" id="sc-imp-counts"></div>
         <div class="sc-overlay-toggle">
           <span class="sc-overlay-toggle-label">${t('import.only_issues')}</span>
@@ -80,7 +101,7 @@ export function getImportOverlayHTML(): string {
             <span class="sc-overlay-switch-slider"></span>
           </label>
         </div>
-        <ul id="sc-imp-list" style="list-style: none; margin: 8px 0; padding: 0; max-height: 46vh; overflow: auto;"></ul>
+        <ul id="sc-imp-list" class="sc-imp-matches"></ul>
         <span class="sc-overlay-label">${t('import.sharing')}</span>
         <select class="sc-overlay-select" id="sc-imp-sharing">
           <option value="private">${t('import.private')}</option>
@@ -103,6 +124,7 @@ export function getImportOverlayScript(): string {
     'import.nothing_selected', 'import.needs_window', 'import.window_opened', 'import.collecting', 'import.error',
     'import.status_matched', 'import.status_uncertain', 'import.status_missing', 'import.open_track',
     'import.connect', 'import.connected', 'import.signin_window', 'import.account_opened', 'import.reading', 'import.no_tracks',
+    'import.not_connected', 'import.state_unknown', 'import.and_more', 'import.src_web', 'import.src_text', 'import.src_file',
   ]));
   return `
     (function() {
@@ -122,11 +144,19 @@ export function getImportOverlayScript(): string {
       var windowBox = $('sc-imp-window');
       var current = { service: '', playlists: [], index: 0, matches: [] };
       var SERVICES = { spotify: 'Spotify', apple: 'Apple Music', youtube: 'YouTube', deezer: 'Deezer', yandex: 'Yandex Music', vk: 'VK',
-        bandcamp: 'Bandcamp', zvuk: 'Zvuk', web: 'web', text: 'text', file: 'file' };
+        bandcamp: 'Bandcamp', zvuk: 'Zvuk', web: _t('import.src_web'), text: _t('import.src_text'), file: _t('import.src_file') };
 
       function clock(ms) { if (!ms) return ''; var s = Math.round(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
       function line(t) { return (t.artist ? t.artist + ' - ' : '') + t.title; }
       function setStatus(text) { status.textContent = text || ''; }
+      // Where the user is in the three steps: pick a source, check matches, create.
+      function setStep(n) {
+        panel.querySelectorAll('#sc-imp-steps li').forEach(function(li) {
+          var step = Number(li.dataset.step);
+          li.classList.toggle('done', step < n);
+          if (step === n) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+        });
+      }
       function busy(on) { ['sc-imp-load', 'sc-imp-file', 'sc-imp-from-window'].forEach(function(id) { $(id).disabled = on; }); }
 
       function showLoaded(result) {
@@ -144,6 +174,7 @@ export function getImportOverlayScript(): string {
         setStatus(result.limited ? _t('import.limited') : '');
         loaded.hidden = false;
         results.hidden = true;
+        setStep(2);
       }
 
       function selectPlaylist(i) {
@@ -151,6 +182,12 @@ export function getImportOverlayScript(): string {
         var p = current.playlists[i];
         nameInput.value = p.name || '';
         summary.textContent = _t('import.loaded', { count: String(p.tracks.length), source: SERVICES[current.service] || current.service });
+        // Show what was read before searching, so a wrong read is visible right away.
+        var preview = $('sc-imp-preview');
+        var shown = p.tracks.slice(0, 5).map(function(t) {
+          return '<li><span class="sc-imp-preview-title">' + esc(t.title) + '</span>' + (t.artist ? '<span class="sc-imp-preview-artist">' + esc(t.artist) + '</span>' : '') + '</li>';
+        }).join('');
+        preview.innerHTML = shown + (p.tracks.length > 5 ? '<li class="sc-imp-preview-more">' + esc(_t('import.and_more', { count: String(p.tracks.length - 5) })) + '</li>' : '');
         results.hidden = true;
       }
       picker.addEventListener('change', function() { selectPlaylist(Number(picker.value)); });
@@ -183,10 +220,16 @@ export function getImportOverlayScript(): string {
           (list || []).forEach(function(account) {
             var card = panel.querySelector('.sc-imp-service[data-service="' + account.id + '"]');
             if (!card) return;
-            card.classList.toggle('connected', account.connected === true);
-            card.querySelector('.sc-imp-service-state').textContent = account.connected === true ? _t('import.connected')
-              : account.connected === false ? _t('import.connect') : _t('import.signin_window');
-            card.querySelector('.sc-imp-service-actions').hidden = account.connected === false;
+            // true: signed in · false: signed out · otherwise the service gives no way to tell.
+            var state = account.connected;
+            card.classList.toggle('connected', state === true);
+            card.querySelector('.sc-imp-service-state').textContent = state === true ? _t('import.connected')
+              : state === false ? _t('import.not_connected') : _t('import.state_unknown');
+            // Without a way to tell, Likes and Playlists open the service window, where sign-in happens anyway.
+            card.querySelector('[data-action="main"]').hidden = state !== false;
+            card.querySelector('[data-action="likes"]').hidden = state === false;
+            card.querySelector('[data-action="playlists"]').hidden = state === false;
+            card.querySelector('[data-action="logout"]').hidden = state !== true;
           });
         }).catch(function() {});
       }
@@ -223,6 +266,7 @@ export function getImportOverlayScript(): string {
           current.matches = r.matches;
           renderMatches();
           results.hidden = false;
+          setStep(3);
           setStatus('');
         }).catch(function(e) { setStatus(_t('import.error', { error: String(e && e.message || e) })); })
           .finally(function() { matchBtn.disabled = false; cancelBtn.hidden = true; progress.hidden = true; });
@@ -242,17 +286,19 @@ export function getImportOverlayScript(): string {
         var only = issues.checked;
         list.innerHTML = current.matches.map(function(m, i) {
           if (only && m.status === 'matched') return '';
-          var color = m.status === 'matched' ? 'green' : m.status === 'uncertain' ? 'yellow' : 'red';
           var options = m.candidates.map(function(c, j) {
             return '<option value="' + j + '"' + (j === 0 && m.status !== 'missing' ? ' selected' : '') + '>' +
               esc(c.title + ' · ' + c.artist + (c.durationMs ? ' (' + clock(c.durationMs) + ')' : '') + (c.preview ? ' · ' + _t('import.preview') : '') + ' · ' + Math.round(c.score * 100) + '%') + '</option>';
           }).join('') + '<option value=""' + (m.status === 'missing' ? ' selected' : '') + '>' + esc(_t('import.skip')) + '</option>';
-          return '<li style="padding: 6px 0; border-bottom: 1px solid var(--sc-border, rgba(127,127,127,.2));">' +
-            '<div style="display: flex; gap: 6px; align-items: center;"><span class="sc-overlay-status-dot ' + color + '" title="' + esc(_t('import.status_' + m.status)) + '"></span>' +
-            '<span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="' + esc(line(m.source)) + '">' + esc(line(m.source)) +
-            (m.source.durationMs ? ' <span style="opacity: .6">' + clock(m.source.durationMs) + '</span>' : '') + '</span>' +
-            '<button type="button" class="sc-overlay-btn-icon" data-open="' + i + '" title="' + esc(_t('import.open_track')) + '" aria-label="' + esc(_t('import.open_track')) + '" data-sc-icon="open"></button></div>' +
-            '<select class="sc-overlay-select" data-i="' + i + '" style="margin-top: 4px; width: 100%;">' + options + '</select></li>';
+          var meta = [m.source.artist, clock(m.source.durationMs)].filter(Boolean).join(' · ');
+          return '<li class="sc-imp-match" data-status="' + m.status + '">' +
+            '<div class="sc-imp-match-head">' +
+              '<div class="sc-imp-match-src" title="' + esc(line(m.source)) + '"><span class="sc-imp-match-title">' + esc(m.source.title) + '</span>' +
+                (meta ? '<span class="sc-imp-match-meta">' + esc(meta) + '</span>' : '') + '</div>' +
+              '<span class="sc-imp-badge">' + esc(_t('import.status_' + m.status)) + '</span>' +
+              '<button type="button" class="sc-overlay-btn-icon" data-open="' + i + '" title="' + esc(_t('import.open_track')) + '" aria-label="' + esc(_t('import.open_track')) + '" data-sc-icon="open"></button>' +
+            '</div>' +
+            '<select class="sc-overlay-select" data-i="' + i + '">' + options + '</select></li>';
         }).join('');
         if (window.__scIconify) window.__scIconify(list);
         updateCounts();

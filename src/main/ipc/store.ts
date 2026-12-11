@@ -200,8 +200,9 @@ export function setupStoreIPC(mainWindow: BrowserWindow): void {
   });
 
   // Launch-on-startup follows the setting.
-  s.onDidChange('settings', (newVal) => {
-    const settings = newVal as StoreSchema['settings'] | undefined;
-    if (settings) app.setLoginItemSettings({ openAtLogin: settings.launchOnStartup });
+  s.onDidChange('settings', (newVal, oldVal) => {
+    const next = (newVal as StoreSchema['settings'] | undefined)?.launchOnStartup;
+    const prev = (oldVal as StoreSchema['settings'] | undefined)?.launchOnStartup;
+    if (next !== undefined && next !== prev) app.setLoginItemSettings({ openAtLogin: next });
   });
 }

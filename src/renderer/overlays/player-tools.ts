@@ -208,7 +208,7 @@ export function getPlayerToolsOverlayScript(): string {
       speed.addEventListener('change', function() { window.__scCfgSet('speed', Number(speed.value)); });
       speedReset.addEventListener('click', function() { speed.value = '1'; speedVal.textContent = '1.00x'; window.__scCfgSet('speed', 1); applySpeed(); });
       // SoundCloud resets the rate whenever it loads the next stream.
-      setInterval(applySpeed, 1500);
+      window.__scEvery(applySpeed, 1500, { background: true });
 
       // ---- Seek steps and the A-B loop (math in shared/ab-loop.ts) ----
       ${abLoopMark.toString()}
@@ -410,7 +410,7 @@ export function getPlayerToolsOverlayScript(): string {
         }
       });
       sleepCancel.addEventListener('click', sleepClear);
-      setInterval(function() {
+      window.__scEvery(function() {
         if (sleepEnd) {
           if (Date.now() >= sleepEnd) { stopWithFade(); return; }
           sleepUi();
@@ -418,7 +418,7 @@ export function getPlayerToolsOverlayScript(): string {
           var au = window.__scAudioElement;
           if (au && isFinite(au.duration) && au.duration > 5 && au.duration - au.currentTime < 1.2) stopWithFade();
         }
-      }, 500);
+      }, 500, { background: true });
 
       // ---- ListenBrainz ----
       function refreshScrobbleStatus() {
@@ -465,13 +465,13 @@ export function getPlayerToolsOverlayScript(): string {
             }, 900);
           }
         });
-        setInterval(function() {
+        window.__scEvery(function() {
           var au = window.__scAudioElement;
           var now = window.__scPlayer.current();
           if (!curTrack || !au || !now || now.path !== curTrack.path || !window.__scPlayer.isPlaying()) return;
           if (isFinite(au.currentTime)) curTrack.maxPos = Math.max(curTrack.maxPos, au.currentTime);
           if (isFinite(au.duration) && au.duration > 1) curTrack.duration = au.duration;
-        }, 1000);
+        }, 1000, { background: true });
       }
       hookPlayer();
       window.addEventListener('beforeunload', finishTrack);

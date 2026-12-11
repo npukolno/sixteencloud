@@ -93,7 +93,7 @@ export function getPlayerCoreScript(): string {
         coverTimer = setTimeout(function() { b.classList.remove('sc-swap-cover'); }, 800);
       }
 
-      setInterval(function() {
+      window.__scEvery(function() {
         coverCheck();
         var c = current();
         var key = c ? c.path : '';
@@ -104,7 +104,7 @@ export function getPlayerCoreScript(): string {
         if (!first) swapAnim();
         c.first = first;
         emit('track', c);
-      }, 350);
+      }, 350, { background: true });
 
       window.__scPlayer = {
         current: current,
@@ -208,8 +208,8 @@ export function getPlayerCoreScript(): string {
         return true;
       }
 
-      var resumeWatch = setInterval(function() {
-        if (!resumeTarget) { clearInterval(resumeWatch); return; }
+      var resumeWatch = window.__scEvery(function() {
+        if (!resumeTarget) { resumeWatch(); return; }
         if (!isPlaying()) return;
         var c = current();
         var pos = audioPosition();
@@ -218,14 +218,14 @@ export function getPlayerCoreScript(): string {
         var target = resumeTarget;
         // Whatever plays first settles it: the remembered track or another one.
         resumeTarget = null;
-        clearInterval(resumeWatch);
+        resumeWatch();
         if ((window.__scCfg || {}).resume === false || c.path !== target.path) return;
         // Only when it really started over, and never into the last seconds.
         if (pos.t > 5 || target.t < 10 || target.t > pos.d - 10) return;
         if (seekViaTimeline(target.t, pos.d)) console.info('[Resume] ' + c.path + ' at ' + Math.round(target.t) + 's');
-      }, 300);
+      }, 300, { background: true });
 
-      setInterval(function() {
+      window.__scEvery(function() {
         // Do not overwrite the remembered spot before it has been used.
         if (resumeTarget || !isPlaying()) return;
         var c = current();
@@ -234,7 +234,7 @@ export function getPlayerCoreScript(): string {
         try {
           localStorage.setItem(RESUME_KEY, JSON.stringify({ path: c.path, t: pos.t, d: pos.d, at: Date.now() }));
         } catch (e) {}
-      }, 5000);
+      }, 5000, { background: true });
     })();
   `;
 }

@@ -24,6 +24,7 @@ const LOGO_SVG = `
         </svg>`;
 
 const ICONS = {
+  menu: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg>',
   back: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>',
   forward: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
   reload: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>',
@@ -44,6 +45,7 @@ export function getTitlebarHTML(): string {
         <span class="sc-tb-name">SixteenCloud</span>
       </div>
       <div class="sc-tb-nav">
+        <button type="button" class="sc-tb-btn" id="sc-tb-menu" title="${t('titlebar.menu')}" aria-label="${t('titlebar.menu')}">${ICONS.menu}</button>
         <button type="button" class="sc-tb-btn" id="sc-tb-back" title="${t('titlebar.back')}" aria-label="${t('titlebar.back')}">${ICONS.back}</button>
         <button type="button" class="sc-tb-btn" id="sc-tb-forward" title="${t('titlebar.forward')}" aria-label="${t('titlebar.forward')}">${ICONS.forward}</button>
         <button type="button" class="sc-tb-btn" id="sc-tb-reload" title="${t('titlebar.reload')}" aria-label="${t('titlebar.reload')}">${ICONS.reload}</button>
@@ -85,12 +87,15 @@ export function getTitlebarScript(): string {
 
       // ---- Page navigation (SoundCloud is a single-page app: the history
       // stack is its router, so back/forward never reload the document) ----
+      // The rail can sit tucked away at the window edge; this always opens the hub.
+      $('sc-tb-menu').addEventListener('click', function() { if (window.__scToggleOverlay) window.__scToggleOverlay(); });
       $('sc-tb-back').addEventListener('click', function() { history.back(); });
       $('sc-tb-forward').addEventListener('click', function() { history.forward(); });
       $('sc-tb-reload').addEventListener('click', function() { location.reload(); });
 
       // ---- Indicators ----
       function openPanel(id) {
+        if (typeof window.__scOpenSection === 'function') { window.__scOpenSection(id); return; }
         var item = document.querySelector('#sc-overlay-rail .sc-nav-item[data-target="' + id + '"]');
         if (item) item.click();
       }

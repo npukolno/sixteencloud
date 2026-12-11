@@ -10,16 +10,30 @@
   --sc-border-strong: rgba(255, 255, 255, 0.15);
   --sc-text: #f4f5f7;
   --sc-text-muted: #a0a5af;
-  --sc-text-subtle: #707783;
+  --sc-text-subtle: #878d99;
   --sc-accent: #ff5500;
   --sc-accent-rgb: 255, 85, 0;
   --sc-accent-hover: #ff6a1a;
-  --sc-accent-foreground: #ffffff;
+  --sc-accent-foreground: #0b0c0e;
   --sc-focus: rgba(255, 85, 0, 0.3);
   --sc-danger: #e74c3c;
   --sc-danger-soft: rgba(231, 76, 60, 0.14);
   --sc-success: #2ecc71;
   --sc-warning: #f39c12;
+  /* Scales: type 11/12/13/14/16/20, radii 6/10/14/pill, motion 120/200/320 ms. */
+  --sc-fs-11: 11px;
+  --sc-fs-12: 12px;
+  --sc-fs-13: 13px;
+  --sc-fs-14: 14px;
+  --sc-fs-16: 16px;
+  --sc-fs-20: 20px;
+  --sc-r-sm: 6px;
+  --sc-r-md: 10px;
+  --sc-r-lg: 14px;
+  --sc-r-pill: 999px;
+  --sc-dur-fast: 120ms;
+  --sc-dur-base: 200ms;
+  --sc-dur-slow: 320ms;
 }
 
 /* ===== Main Overlay Container ===== */
@@ -32,9 +46,9 @@
      which read as "window first, blur after". The window and the backdrop
      animate their own opacity/blur instead. */
   visibility: hidden;
-  transition: visibility 0s 250ms;
+  transition: visibility 0s var(--sc-dur-slow);
   font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   color: var(--sc-text);
 }
 
@@ -70,7 +84,7 @@ body {
 }
 ::-webkit-scrollbar-thumb {
   background: #3a3a3a;
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   border: 3px solid transparent;
   background-clip: content-box;
 }
@@ -101,7 +115,7 @@ body {
 }
 #sc-overlay-container *::-webkit-scrollbar-thumb {
   background: #3a3a3a;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
@@ -169,7 +183,7 @@ body {
   -webkit-backdrop-filter: blur(8px);
   opacity: 0;
   will-change: opacity;
-  transition: opacity 0.22s ease;
+  transition: opacity var(--sc-dur-base) ease;
 }
 
 #sc-overlay-container.open .sc-overlay-backdrop {
@@ -205,13 +219,16 @@ body.sc-overlay-open #sc-visualizer-spectrogram {
   overflow: hidden;
   background: var(--sc-bg);
   box-shadow: 0 32px 90px rgba(0, 0, 0, 0.62), 0 0 0 0.5px rgba(255, 255, 255, 0.14);
-  transition: transform 260ms cubic-bezier(.2, .9, .25, 1), opacity 200ms ease;
+  transition: transform var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1), opacity var(--sc-dur-base) ease;
 }
 
 #sc-overlay-container.open .sc-overlay-window {
   transform: translate(-50%, -50%) scale(1);
   opacity: 1;
 }
+
+/* Focus lands on the sheet itself when it opens; the ring belongs to its controls. */
+.sc-overlay-window:focus { outline: none; }
 
 /* macOS titlebar with traffic lights */
 .sc-window-titlebar {
@@ -241,7 +258,7 @@ body.sc-overlay-open #sc-visualizer-spectrogram {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: filter 120ms ease;
+  transition: filter var(--sc-dur-fast) ease;
 }
 
 .sc-tl-close { background: #ff5f57; cursor: pointer; }
@@ -255,7 +272,7 @@ body.sc-overlay-open #sc-visualizer-spectrogram {
   left: 0;
   right: 0;
   text-align: center;
-  font-size: 13.5px;
+  font-size: var(--sc-fs-13);
   font-weight: 600;
   letter-spacing: 0.2px;
   color: var(--sc-text);
@@ -294,7 +311,8 @@ body.sc-overlay-open #sc-visualizer-spectrogram {
   max-height: calc(100dvh - 24px);
   padding: var(--sc-rail-pad-y) var(--sc-rail-pad-x);
   box-sizing: border-box;
-  background: rgba(24, 25, 29, 0.78);
+  /* From the theme tokens, so a light theme gets a light rail. */
+  background: color-mix(in srgb, var(--sc-surface) 78%, transparent);
   backdrop-filter: blur(22px) saturate(170%);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
   font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -305,7 +323,7 @@ body.sc-overlay-open #sc-visualizer-spectrogram {
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-  transition: width 280ms cubic-bezier(.2, .9, .25, 1), box-shadow 200ms ease;
+  transition: width var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1), box-shadow var(--sc-dur-base) ease;
 }
 
 #sc-overlay-rail::-webkit-scrollbar { width: 0; height: 0; }
@@ -353,9 +371,9 @@ html.sc-rail-compact #sc-rail-handle::before {
   width: 4px;
   height: 56px;
   margin-top: -28px;
-  border-radius: 4px;
+  border-radius: var(--sc-r-sm);
   background: var(--sc-border-strong);
-  transition: background 160ms ease, height 160ms ease, margin-top 160ms ease;
+  transition: background var(--sc-dur-fast) ease, height var(--sc-dur-fast) ease, margin-top var(--sc-dur-fast) ease;
 }
 
 html.sc-rail-compact #sc-rail-handle:hover::before {
@@ -365,7 +383,7 @@ html.sc-rail-compact #sc-rail-handle:hover::before {
 }
 
 html.sc-rail-compact #sc-overlay-rail {
-  transition: width 280ms cubic-bezier(.2, .9, .25, 1), box-shadow 200ms ease, transform 240ms cubic-bezier(.2, .9, .25, 1);
+  transition: width var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1), box-shadow var(--sc-dur-base) ease, transform var(--sc-dur-base) cubic-bezier(.2, .9, .25, 1);
 }
 
 /* The hub keeps its navigation visible while it is open. */
@@ -395,7 +413,7 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   height: 11px;
   border: 1.5px solid currentColor;
   border-radius: 50%;
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   pointer-events: none;
   color: var(--sc-text-subtle);
   transform: translateY(-50%);
@@ -421,12 +439,12 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   padding: 8px 8px 8px 30px;
   background: var(--sc-surface-raised);
   border: 1px solid rgba(var(--sc-accent-rgb), 0.2);
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   color: var(--sc-text);
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   font-weight: 500;
   outline: none;
-  transition: all 150ms ease;
+  transition: all var(--sc-dur-fast) ease;
   font-family: inherit;
 }
 
@@ -455,7 +473,7 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   justify-content: center;
   height: 100%;
   color: var(--sc-text-subtle);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
 }
 
 .sc-nav-item {
@@ -466,17 +484,17 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   padding: var(--sc-item-pad-y) 0;
   cursor: pointer;
   color: var(--sc-text-muted);
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   font-weight: 500;
-  border-radius: 10px;
-  transition: background 150ms ease, color 150ms ease;
+  border-radius: var(--sc-r-md);
+  transition: background var(--sc-dur-fast) ease, color var(--sc-dur-fast) ease;
   user-select: none;
   flex-shrink: 0;
 }
 
 .sc-nav-item:hover {
   color: var(--sc-text);
-  background: rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--sc-text) 6%, transparent);
 }
 
 .sc-nav-item.active {
@@ -534,7 +552,7 @@ html.sc-rail-compact body:not(.sc-overlay-open) > #sc-overlay-rail:not(:hover):n
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  transition: max-width 280ms cubic-bezier(.2, .9, .25, 1), opacity 200ms ease;
+  transition: max-width var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1), opacity var(--sc-dur-base) ease;
 }
 
 #sc-overlay-rail:hover .sc-nav-label,
@@ -613,7 +631,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   height: 100%;
   color: var(--sc-text);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
@@ -642,7 +660,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-overlay-header h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--sc-fs-20);
   font-weight: 700;
   color: var(--sc-text);
 }
@@ -674,10 +692,10 @@ html.sc-power-saver .sc-nav-dot-busy {
   color: var(--sc-text-subtle);
   cursor: pointer;
   padding: 6px;
-  font-size: 16px;
+  font-size: var(--sc-fs-16);
   line-height: 1;
-  border-radius: 6px;
-  transition: color 150ms, background 150ms;
+  border-radius: var(--sc-r-sm);
+  transition: color var(--sc-dur-fast), background var(--sc-dur-fast);
 }
 
 .sc-overlay-btn-icon:hover {
@@ -722,7 +740,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-overlay-label {
   display: block;
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   font-weight: 600;
   color: var(--sc-text-muted);
   text-transform: uppercase;
@@ -735,12 +753,12 @@ html.sc-power-saver .sc-nav-dot-busy {
   padding: 10px 14px;
   background: var(--sc-surface);
   border: 1px solid var(--sc-border-strong);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   color: var(--sc-text);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   font-family: inherit;
   box-sizing: border-box;
-  transition: border-color 150ms, box-shadow 150ms;
+  transition: border-color var(--sc-dur-fast), box-shadow var(--sc-dur-fast);
 }
 
 .sc-overlay-input:focus {
@@ -762,7 +780,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   .sc-nav-label,
   .sc-rail-search {
     animation: none !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: var(--sc-dur-fast) !important;
   }
 }
 
@@ -775,9 +793,9 @@ html.sc-power-saver .sc-nav-dot-busy {
   padding: 10px 14px;
   background-color: var(--sc-surface);
   border: 1px solid var(--sc-border-strong);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   color: var(--sc-text);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   font-family: inherit;
   box-sizing: border-box;
   cursor: pointer;
@@ -786,7 +804,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23888' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 14px center;
-  transition: border-color 150ms;
+  transition: border-color var(--sc-dur-fast);
 }
 
 .sc-overlay-select:focus {
@@ -799,22 +817,23 @@ html.sc-power-saver .sc-nav-dot-busy {
   position: relative;
   width: 100%;
 }
+.sc-custom-dropdown[hidden] { display: none; }
 
 .sc-custom-dropdown-trigger {
   width: 100%;
   padding: 10px 14px;
   background-color: var(--sc-surface);
   border: 1px solid var(--sc-border-strong);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   color: var(--sc-text);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   font-family: inherit;
   box-sizing: border-box;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: border-color 150ms, background-color 150ms;
+  transition: border-color var(--sc-dur-fast), background-color var(--sc-dur-fast);
   user-select: none;
 }
 
@@ -845,7 +864,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-custom-dropdown-arrow {
-  transition: transform 200ms cubic-bezier(.4,0,.2,1);
+  transition: transform var(--sc-dur-base) cubic-bezier(.4,0,.2,1);
   color: var(--sc-text-muted);
   flex-shrink: 0;
   margin-left: 8px;
@@ -862,12 +881,12 @@ html.sc-power-saver .sc-nav-dot-busy {
   right: 0;
   background-color: var(--sc-surface-raised);
   border: 1px solid var(--sc-border-strong);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
   opacity: 0;
   visibility: hidden;
   transform: translateY(-8px);
-  transition: opacity 150ms cubic-bezier(.4,0,.2,1), transform 150ms cubic-bezier(.4,0,.2,1), visibility 0s 150ms;
+  transition: opacity var(--sc-dur-fast) cubic-bezier(.4,0,.2,1), transform var(--sc-dur-fast) cubic-bezier(.4,0,.2,1), visibility 0s var(--sc-dur-fast);
   z-index: 1000;
   overflow: hidden;
   max-height: 240px;
@@ -878,13 +897,13 @@ html.sc-power-saver .sc-nav-dot-busy {
   opacity: 1;
   visibility: visible;
   transform: translateY(0);
-  transition: opacity 150ms cubic-bezier(.4,0,.2,1), transform 150ms cubic-bezier(.4,0,.2,1), visibility 0s 0s;
+  transition: opacity var(--sc-dur-fast) cubic-bezier(.4,0,.2,1), transform var(--sc-dur-fast) cubic-bezier(.4,0,.2,1), visibility 0s 0s;
 }
 
 .sc-custom-dropdown-item {
   padding: 10px 14px;
   cursor: pointer;
-  transition: background-color 100ms;
+  transition: background-color var(--sc-dur-fast);
   user-select: none;
   color: var(--sc-text);
 }
@@ -922,12 +941,12 @@ html.sc-power-saver .sc-nav-dot-busy {
   justify-content: center;
   padding: 10px 18px;
   border: none;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--sc-r-md);
+  font-size: var(--sc-fs-14);
   font-weight: 500;
   font-family: inherit;
   cursor: pointer;
-  transition: background 150ms, opacity 150ms, transform 100ms;
+  transition: background var(--sc-dur-fast), opacity var(--sc-dur-fast), transform var(--sc-dur-fast);
 }
 
 .sc-overlay-btn:active {
@@ -953,17 +972,35 @@ html.sc-power-saver .sc-nav-dot-busy {
   filter: brightness(1.35);
 }
 
+.sc-overlay-btn-ghost {
+  background: transparent;
+  color: var(--sc-text-muted);
+  box-shadow: inset 0 0 0 1px var(--sc-border-strong);
+}
+
+.sc-overlay-btn-ghost:hover {
+  color: var(--sc-text);
+  background: color-mix(in srgb, var(--sc-text) 6%, transparent);
+}
+
+/* Destructive actions are outlined: they must not outshine the primary action. */
 .sc-overlay-btn-danger {
-  background: #c0392b;
-  color: #fff;
+  background: transparent;
+  color: var(--sc-danger);
+  box-shadow: inset 0 0 0 1px var(--sc-danger);
 }
 
 .sc-overlay-btn-danger:hover {
-  background: #a93226;
+  background: var(--sc-danger-soft);
 }
 
-.sc-overlay-btn:disabled {
-  opacity: 0.4;
+/* Neutral and flat when unavailable: a faded accent read as a broken button. */
+.sc-overlay-btn:disabled,
+.sc-overlay-btn:disabled:hover {
+  background: var(--sc-surface-raised);
+  color: var(--sc-text-subtle);
+  box-shadow: none;
+  filter: none;
   cursor: not-allowed;
   transform: none;
 }
@@ -972,11 +1009,27 @@ html.sc-power-saver .sc-nav-dot-busy {
   width: 100%;
 }
 
+.sc-dl-actions {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px;
+}
+
+.sc-dl-bulk { margin-top: 16px; }
+
+.sc-dl-bulk-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sc-dl-bulk-row .sc-overlay-btn { flex: 1 1 200px; }
+
 .sc-queue-toggle {
   width: 34px;
   height: 34px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
   flex: none;
 }
 
@@ -999,7 +1052,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-overlay-toggle-label {
   color: var(--sc-text);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
 }
 
 .sc-overlay-switch {
@@ -1020,8 +1073,8 @@ html.sc-power-saver .sc-nav-dot-busy {
   cursor: pointer;
   inset: 0;
   background: var(--sc-border-strong);
-  border-radius: 24px;
-  transition: background 200ms;
+  border-radius: var(--sc-r-pill);
+  transition: background var(--sc-dur-base);
 }
 
 .sc-overlay-switch-slider::before {
@@ -1033,7 +1086,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   bottom: 3px;
   background: var(--sc-bg);
   border-radius: 50%;
-  transition: transform 200ms;
+  transition: transform var(--sc-dur-base);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
 }
 
@@ -1045,13 +1098,18 @@ html.sc-power-saver .sc-nav-dot-busy {
   transform: translateX(20px);
 }
 
+.sc-overlay-switch input:focus-visible + .sc-overlay-switch-slider {
+  outline: 2px solid var(--sc-accent);
+  outline-offset: 2px;
+}
+
 /* ===== Status Indicator ===== */
 .sc-overlay-status {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 10px 14px;
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   background: var(--sc-surface);
   margin-bottom: 12px;
 }
@@ -1069,7 +1127,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 .sc-overlay-status-dot.gray { background: #555; }
 
 .sc-overlay-status-text {
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   color: var(--sc-text-muted);
 }
 
@@ -1087,7 +1145,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   height: 100%;
   background: linear-gradient(90deg, var(--sc-accent), var(--sc-accent-hover));
   border-radius: 2px;
-  transition: width 200ms;
+  transition: width var(--sc-dur-base);
   width: 0%;
 }
 
@@ -1111,12 +1169,12 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-list-item-title {
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   color: var(--sc-text);
 }
 
 .sc-overlay-list-item-sub {
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   color: var(--sc-text-muted);
   margin-top: 2px;
 }
@@ -1152,15 +1210,15 @@ html.sc-power-saver .sc-nav-dot-busy {
   min-width: 24px;
   height: 24px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: var(--sc-accent);
   /* Contrast colour is computed from the accent luminance (see applyAccent),
      so the label never disappears on bright accents. */
   color: var(--sc-accent-foreground, #fff);
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   font-weight: 700;
   font-family: 'SF Mono', 'Cascadia Code', monospace;
-  transition: background 150ms ease, color 150ms ease;
+  transition: background var(--sc-dur-fast) ease, color var(--sc-dur-fast) ease;
 }
 
 /* Keyboard shortcut badges are interactive: click to rebind. */
@@ -1208,7 +1266,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   gap: 12px;
   padding: 14px;
   background: var(--sc-surface);
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
   margin-bottom: 16px;
 }
 
@@ -1220,13 +1278,13 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-user-name {
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   font-weight: 600;
   color: var(--sc-text);
 }
 
 .sc-overlay-user-id {
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   color: var(--sc-text-muted);
 }
 
@@ -1242,7 +1300,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 .sc-overlay-download-artwork {
   width: 40px;
   height: 40px;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -1253,7 +1311,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-download-title {
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   color: var(--sc-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1261,7 +1319,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-download-artist {
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   color: var(--sc-text-muted);
 }
 
@@ -1273,7 +1331,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-section-title {
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   font-weight: 600;
   color: var(--sc-text-subtle);
   text-transform: uppercase;
@@ -1282,7 +1340,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-overlay-hint {
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   color: var(--sc-text-subtle);
   margin-top: 4px;
 }
@@ -1318,24 +1376,24 @@ html.sc-power-saver .sc-nav-dot-busy {
   text-align: center;
   color: var(--sc-text);
   padding: 48px 40px;
+  box-sizing: border-box;
+  /* Same height on every step, buttons pinned to the bottom: Next stays put. */
+  min-height: min(640px, 92vh);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 
 .sc-welcome-title {
   font-size: 32px;
   font-weight: 700;
-  /* background-clip: text paints only inside the line box, so give the glyph
-     box room for Cyrillic descenders (г, у, ж) or their bottoms get cut. */
   line-height: 1.3;
-  padding-bottom: 0.12em;
   margin: 0 0 8px 0;
-  background: linear-gradient(135deg, var(--sc-accent), var(--sc-accent-hover));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--sc-text);
 }
 
 .sc-welcome-desc {
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   line-height: 1.7;
   color: var(--sc-text-muted);
   margin: 16px 0 28px 0;
@@ -1355,7 +1413,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   gap: 10px;
   padding: 10px 14px;
   background: var(--sc-surface);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   border: 1px solid var(--sc-border);
 }
 
@@ -1368,20 +1426,20 @@ html.sc-power-saver .sc-nav-dot-busy {
   padding: 0 8px;
   background: rgba(var(--sc-accent-rgb), 0.15);
   color: var(--sc-accent);
-  border-radius: 4px;
-  font-size: 12px;
+  border-radius: var(--sc-r-sm);
+  font-size: var(--sc-fs-12);
   font-weight: 700;
   font-family: 'SF Mono', 'Cascadia Code', monospace;
   flex-shrink: 0;
 }
 
 .sc-welcome-shortcut-label {
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   color: var(--sc-text);
 }
 
 .sc-welcome-credits {
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   color: var(--sc-text-subtle);
   margin-top: 8px;
 }
@@ -1400,7 +1458,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-welcome-progress {
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   color: var(--sc-text-muted);
   margin-bottom: 16px;
   display: block;
@@ -1415,6 +1473,8 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 .sc-welcome-icon svg {
+  display: block;
+  margin: 0 auto;
   width: 64px;
   height: 64px;
   fill: none;
@@ -1446,7 +1506,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   position: relative;
   display: flex;
   height: 148px;
-  border-radius: 12px;
+  border-radius: var(--sc-r-lg);
   border: 1px solid var(--sc-border);
   background: var(--sc-surface);
   overflow: hidden;
@@ -1461,9 +1521,9 @@ html.sc-power-saver .sc-nav-dot-busy {
   background: linear-gradient(180deg, rgba(var(--sc-accent-rgb), 0.09), rgba(var(--sc-accent-rgb), 0.02));
   border-right: 1px solid var(--sc-border);
   overflow: hidden;
-  transition: flex-basis 340ms cubic-bezier(.2, .9, .25, 1),
-              padding-right 340ms cubic-bezier(.2, .9, .25, 1),
-              box-shadow 240ms ease;
+  transition: flex-basis var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1),
+              padding-right var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1),
+              box-shadow var(--sc-dur-base) ease;
 }
 
 .sc-tour-demo:hover .sc-tour-demo-rail,
@@ -1496,7 +1556,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   border-radius: 3px;
   background: var(--sc-text-subtle);
   opacity: 0;
-  transition: opacity 180ms ease 70ms;
+  transition: opacity var(--sc-dur-base) ease var(--sc-dur-fast);
 }
 
 .sc-tour-demo-item.is-active i {
@@ -1525,7 +1585,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-tour-demo-line {
   height: 7px;
-  border-radius: 4px;
+  border-radius: var(--sc-r-sm);
   background: var(--sc-text-subtle);
   opacity: .13;
 }
@@ -1558,7 +1618,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-tour-demo-hint {
   margin-top: 9px;
-  font-size: 10px;
+  font-size: var(--sc-fs-11);
   font-weight: 600;
   letter-spacing: .14em;
   text-transform: uppercase;
@@ -1579,7 +1639,8 @@ html.sc-power-saver .sc-nav-dot-busy {
   display: flex;
   gap: 12px;
   justify-content: center;
-  margin-top: 32px;
+  margin-top: auto;
+  padding-top: 32px;
   flex-wrap: wrap;
 }
 
@@ -1591,12 +1652,12 @@ html.sc-power-saver .sc-nav-dot-busy {
   background: var(--sc-accent);
   color: var(--sc-accent-foreground, #fff);
   border: none;
-  border-radius: 8px;
-  font-size: 15px;
+  border-radius: var(--sc-r-md);
+  font-size: var(--sc-fs-16);
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: background 150ms, transform 150ms;
+  transition: background var(--sc-dur-fast), transform var(--sc-dur-fast);
   margin-top: 12px;
 }
 
@@ -1616,7 +1677,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   box-sizing: border-box;
   z-index: 100001; /* above the rail — the drawer is never hidden behind it */
   transform: translateX(calc(100% + 12px));
-  transition: transform 280ms cubic-bezier(.2, .9, .25, 1);
+  transition: transform var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1);
   pointer-events: none;
   will-change: transform;
 }
@@ -1637,7 +1698,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.5), inset 0 0 0 0.5px rgba(255, 255, 255, 0.05);
   color: var(--sc-text);
   font-family: 'Google Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   overflow-y: auto;
   overflow-x: hidden;
   box-sizing: border-box;
@@ -1654,7 +1715,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 }
 
 #sc-sidebar-container .sc-overlay-header h2 {
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
 }
 
 #sc-sidebar-container .sc-overlay-body {
@@ -1674,7 +1735,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   position: relative;
   margin-bottom: 8px;
   background: var(--sc-surface);
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
 }
 
 /* Stretched to the panel width; strokes don't scale and the labels are HTML, so nothing distorts. */
@@ -1686,7 +1747,7 @@ html.sc-power-saver .sc-nav-dot-busy {
 
 .sc-eq-axis {
   position: absolute;
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   line-height: 1;
   color: var(--sc-text-muted);
   font-variant-numeric: tabular-nums;
@@ -1735,7 +1796,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   height: 160px;
   padding: 12px 4px;
   background: var(--sc-surface);
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
 }
 
 .sc-eq-band {
@@ -1769,7 +1830,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   grid-template-columns: 1fr 1fr;
   background: var(--sc-surface);
   border: 1px solid var(--sc-border);
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
   overflow: hidden;
 }
 
@@ -1784,21 +1845,19 @@ html.sc-power-saver .sc-nav-dot-busy {
 .sc-stat-cell:nth-last-child(-n+2) { border-bottom: none; }
 
 .sc-stat-value {
-  font-size: 15px;
+  font-size: var(--sc-fs-16);
   font-weight: 600;
   color: var(--sc-text);
 }
 
-.sc-stat-value.accent { font-size: 20px; font-weight: 700; color: var(--sc-accent); }
-
 .sc-stat-label {
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   color: var(--sc-text-subtle);
   margin-top: 4px;
 }
 
 .sc-eq-freq {
-  font-size: 10px;
+  font-size: var(--sc-fs-11);
   color: var(--sc-text-subtle);
 }
 
@@ -1819,7 +1878,7 @@ html.sc-power-saver .sc-nav-dot-busy {
   flex: 1;
   overflow-y: auto;
   padding: 16px 4px 80px;
-  font-size: 16px;
+  font-size: var(--sc-fs-16);
   line-height: 1.8;
   min-height: 200px;
   scroll-behavior: smooth;
@@ -1936,7 +1995,7 @@ html.sc-power-saver #sc-overlay-rail,
 html.sc-power-saver .sc-nav-label,
 html.sc-power-saver .sc-rail-search {
   animation: none !important;
-  transition-duration: 0.01ms !important;
+  transition-duration: var(--sc-dur-fast) !important;
 }
 
 /* ===== Responsive rail: compress on short windows (all platforms) ===== */
@@ -1968,7 +2027,7 @@ html.sc-power-saver .sc-rail-search {
   }
 
   .sc-nav-item {
-    font-size: 12px;
+    font-size: var(--sc-fs-12);
   }
 }
 
@@ -1985,12 +2044,12 @@ html.sc-power-saver .sc-rail-search {
   height: 32px;
   padding: 0;
   border: 1px solid var(--sc-border-strong);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   background: transparent;
   cursor: pointer;
   overflow: hidden;
   flex-shrink: 0;
-  transition: transform 120ms ease, border-color 150ms ease;
+  transition: transform var(--sc-dur-fast) ease, border-color var(--sc-dur-fast) ease;
 }
 
 .sc-color-swatch:hover { transform: translateY(-1px); }
@@ -2010,10 +2069,10 @@ html.sc-power-saver .sc-rail-search {
   box-sizing: border-box;
   background: var(--sc-bg);
   border: 1px solid var(--sc-border);
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   color: var(--sc-text);
   font-family: 'SF Mono', 'Cascadia Code', monospace;
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   font-weight: 600;
   letter-spacing: 0.3px;
   text-transform: lowercase;
@@ -2033,7 +2092,7 @@ html.sc-power-saver .sc-rail-search {
   box-sizing: border-box;
   background: var(--sc-surface);
   border: 1px solid var(--sc-border);
-  border-radius: 14px;
+  border-radius: var(--sc-r-lg);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
   animation: sc-color-pop-in 140ms ease;
 }
@@ -2048,7 +2107,7 @@ html.sc-power-saver .sc-rail-search {
 .sc-color-sv {
   position: relative;
   height: 150px;
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
   cursor: crosshair;
   touch-action: none;
   overflow: hidden;
@@ -2078,7 +2137,7 @@ html.sc-power-saver .sc-rail-search {
   width: 100%;
   height: 12px;
   margin: 14px 0 0;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: linear-gradient(90deg, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%);
   cursor: pointer;
   outline: none;
@@ -2107,7 +2166,7 @@ html.sc-power-saver .sc-rail-search {
 
 .sc-color-hue::-moz-range-track {
   height: 12px;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: linear-gradient(90deg, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%);
 }
 
@@ -2122,10 +2181,10 @@ html.sc-power-saver .sc-rail-search {
   width: 22px;
   height: 22px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   border: 1px solid rgba(255, 255, 255, 0.16);
   cursor: pointer;
-  transition: transform 120ms ease, box-shadow 150ms ease;
+  transition: transform var(--sc-dur-fast) ease, box-shadow var(--sc-dur-fast) ease;
 }
 
 .sc-color-preset:hover {
@@ -2161,7 +2220,7 @@ html.sc-power-saver .sc-rail-search {
 
 .sc-tb-name {
   color: var(--sc-text-muted);
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   font-weight: 500;
 }
 
@@ -2179,11 +2238,11 @@ html.sc-power-saver .sc-rail-search {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: transparent;
   color: var(--sc-text-muted);
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background var(--sc-dur-fast) ease, color var(--sc-dur-fast) ease;
 }
 
 /* SoundCloud repositions buttons whose accessible name contains "Back". */
@@ -2227,11 +2286,11 @@ html.sc-power-saver .sc-rail-search {
   height: 20px;
   padding: 0 8px;
   border: 1px solid var(--sc-border);
-  border-radius: 10px;
+  border-radius: var(--sc-r-md);
   background: var(--sc-surface);
   color: var(--sc-text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -2267,7 +2326,7 @@ html.sc-power-saver .sc-rail-search {
   height: 100%;
   width: 0;
   background: var(--sc-accent);
-  transition: width 300ms ease;
+  transition: width var(--sc-dur-slow) ease;
 }
 
 #sc-titlebar-controls {
@@ -2323,12 +2382,12 @@ html.sc-power-saver .sc-rail-search {
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   background: transparent;
   color: inherit;
   opacity: 0.7;
   cursor: pointer;
-  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+  transition: opacity var(--sc-dur-fast) ease, color var(--sc-dur-fast) ease, background var(--sc-dur-fast) ease;
 }
 
 .sc-hot-btn:hover {
@@ -2365,11 +2424,11 @@ html.sc-power-saver .sc-rail-search {
   width: 100%;
   padding: 4px 4px 4px 2px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: transparent;
   color: var(--sc-text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   font-weight: 600;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -2391,7 +2450,7 @@ html.sc-power-saver .sc-rail-search {
   border-left: 4px solid transparent;
   border-right: 4px solid transparent;
   border-top: 5px solid currentColor;
-  transition: transform 120ms ease;
+  transition: transform var(--sc-dur-fast) ease;
 }
 
 .sc-bm-head.collapsed .sc-bm-caret {
@@ -2418,9 +2477,9 @@ html.sc-power-saver .sc-rail-search {
   align-items: center;
   gap: 6px;
   padding: 5px 4px;
-  border-radius: 8px;
+  border-radius: var(--sc-r-md);
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background var(--sc-dur-fast) ease;
 }
 
 .sc-bm-row:hover {
@@ -2451,7 +2510,7 @@ html.sc-power-saver .sc-rail-search {
   flex: 0 0 36px;
   width: 36px;
   height: 36px;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   overflow: hidden;
   display: inline-flex;
   align-items: center;
@@ -2481,7 +2540,7 @@ html.sc-power-saver .sc-rail-search {
   display: inline-block;
   margin-right: 6px;
   padding: 0 5px;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: rgba(var(--sc-accent-rgb), 0.16);
   color: var(--sc-accent);
   font-variant-numeric: tabular-nums;
@@ -2491,7 +2550,7 @@ html.sc-power-saver .sc-rail-search {
   display: flex;
   gap: 2px;
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--sc-dur-fast) ease;
 }
 
 .sc-bm-row:hover .sc-bm-acts,
@@ -2516,10 +2575,10 @@ html.sc-power-saver .sc-rail-search {
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--sc-r-sm);
   background: transparent;
   color: var(--sc-text-muted);
-  font-size: 14px;
+  font-size: var(--sc-fs-14);
   cursor: pointer;
 }
 
@@ -2543,7 +2602,7 @@ html.sc-power-saver .sc-rail-search {
 
 .sc-bm-hint {
   margin-top: 10px;
-  font-size: 11px;
+  font-size: var(--sc-fs-11);
   color: var(--sc-text-subtle);
   text-align: center;
 }
@@ -2555,7 +2614,7 @@ html.sc-power-saver .sc-rail-search {
   max-height: 64px;
   overflow: hidden;
   cursor: pointer;
-  transition: opacity 150ms ease;
+  transition: opacity var(--sc-dur-fast) ease;
 }
 
 .sc-repost-folded:not(.sc-repost-open):hover {
@@ -2575,8 +2634,8 @@ html.sc-power-saver .sc-rail-search {
   right: 8px;
   top: 6px;
   padding: 1px 7px;
-  border-radius: 8px;
-  font-size: 11px;
+  border-radius: var(--sc-r-md);
+  font-size: var(--sc-fs-11);
   background: var(--sc-surface-raised);
   color: var(--sc-text-muted);
   pointer-events: none;
@@ -2603,19 +2662,19 @@ html.sc-power-saver .sc-rail-search {
   gap: 9px;
   max-width: min(520px, 80vw);
   padding: 9px 14px;
-  border-radius: 12px;
+  border-radius: var(--sc-r-lg);
   background: var(--sc-surface-raised);
   color: var(--sc-text);
   border: 1px solid var(--sc-border-strong);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
-  font-size: 13px;
+  font-size: var(--sc-fs-13);
   font-weight: 500;
   line-height: 1.35;
   pointer-events: auto;
   cursor: default;
   opacity: 0;
   transform: translateY(8px) scale(0.98);
-  transition: opacity 220ms ease, transform 260ms cubic-bezier(.2, .9, .25, 1);
+  transition: opacity var(--sc-dur-base) ease, transform var(--sc-dur-slow) cubic-bezier(.2, .9, .25, 1);
 }
 
 .sc-toast.sc-toast-in {
@@ -2677,12 +2736,16 @@ html.sc-power-saver .sc-ambient-layer {
 /* Full-width buttons, dropdowns and inputs that follow each other need air between them. */
 .sc-overlay-btn-full + .sc-overlay-btn-full,
 .sc-overlay-select + .sc-overlay-select,
+.sc-custom-dropdown + .sc-overlay-select + .sc-custom-dropdown,
+.sc-custom-dropdown + .sc-overlay-input,
 .sc-overlay-select + .sc-overlay-input,
 .sc-overlay-input + .sc-overlay-select {
   margin-top: 10px;
 }
 
 .sc-overlay-select + .sc-overlay-label,
+.sc-custom-dropdown + .sc-overlay-label,
+.sc-custom-dropdown + .sc-overlay-hint,
 .sc-overlay-input + .sc-overlay-label,
 .sc-overlay-hint + .sc-overlay-label,
 .sc-overlay-toggle + .sc-overlay-hint {
@@ -2729,7 +2792,7 @@ html.sc-power-saver .sc-ambient-layer {
 
 #sc-overlay-container input[type="range"]:not(.sc-eq-slider):not(.sc-color-hue)::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 4px;
+  border-radius: var(--sc-r-sm);
   background: var(--sc-border-strong);
 }
 
@@ -2748,17 +2811,17 @@ html.sc-power-saver .sc-ambient-layer {
   appearance: none;
   height: 4px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--sc-r-sm);
   overflow: hidden;
   background: var(--sc-border-strong);
 }
 
 #sc-overlay-container progress::-webkit-progress-bar { background: var(--sc-border-strong); }
-#sc-overlay-container progress::-webkit-progress-value { background: var(--sc-accent); border-radius: 4px; }
+#sc-overlay-container progress::-webkit-progress-value { background: var(--sc-accent); border-radius: var(--sc-r-sm); }
 
-#sc-overlay-container details > summary {
+:where(#sc-overlay-container) details > summary {
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--sc-fs-12);
   color: var(--sc-text-muted);
   padding: 6px 0;
 }
@@ -2769,132 +2832,357 @@ html.sc-power-saver .sc-ambient-layer {
   margin-top: 4px;
 }
 
-/* ===== Import: service accounts ===== */
+/* ===== Import ===== */
+/* Steps: the import really is a sequence, so the numbers carry meaning. */
+.sc-imp-steps {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+  counter-reset: none;
+}
+.sc-imp-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: var(--sc-r-md);
+  color: var(--sc-text-subtle);
+  font-size: var(--sc-fs-13);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: inset 0 -2px 0 var(--sc-border);
+}
+.sc-imp-steps li span {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  font-size: var(--sc-fs-11);
+  font-weight: 700;
+  background: var(--sc-surface-raised);
+  color: var(--sc-text-muted);
+}
+.sc-imp-steps li[aria-current="step"] { color: var(--sc-text); box-shadow: inset 0 -2px 0 var(--sc-accent); }
+.sc-imp-steps li[aria-current="step"] span { background: var(--sc-accent); color: var(--sc-accent-foreground); }
+.sc-imp-steps li.done { color: var(--sc-text-muted); box-shadow: inset 0 -2px 0 var(--sc-border-strong); }
+
+/* Service cards: neutral surfaces, the brand lives only in the logo tile. */
 .sc-imp-accounts {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 10px;
   margin-bottom: 10px;
 }
-
 .sc-imp-service {
-  position: relative;
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  background: var(--brand);
-  color: var(--ink);
-  overflow: hidden;
-  box-shadow: 0 6px 18px -8px var(--brand), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-  transition: transform 140ms ease, box-shadow 140ms ease, filter 140ms ease;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--sc-r-lg);
+  background: var(--sc-surface);
+  box-shadow: inset 0 0 0 1px var(--sc-border);
+  transition: box-shadow var(--sc-dur-fast) ease;
 }
-
-.sc-imp-service:hover {
-  transform: translateY(-2px);
-  filter: brightness(1.05);
-  box-shadow: 0 10px 24px -8px var(--brand), inset 0 0 0 1px rgba(255, 255, 255, 0.18);
-}
-
-.sc-imp-service button {
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  cursor: pointer;
-}
-
-.sc-imp-service-main {
+.sc-imp-service:hover { box-shadow: inset 0 0 0 1px var(--sc-border-strong); }
+.sc-imp-service-head {
   display: flex;
   align-items: center;
   gap: 12px;
-  width: 100%;
-  padding: 12px 14px;
-  text-align: left;
+  min-width: 0;
 }
-
 .sc-imp-service-logo {
   display: grid;
   place-items: center;
+  flex: none;
   width: 36px;
   height: 36px;
-  flex: none;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.14);
+  border-radius: var(--sc-r-md);
+  overflow: hidden;
 }
-
-.sc-imp-service-logo svg {
-  width: 22px;
-  height: 22px;
-}
-
-/* Full app icons (YouTube Music, Apple Music, Zvuk) fill the spot themselves. */
-.sc-imp-service-logo.app { background: none; }
-.sc-imp-service-logo.app img { width: 36px; height: 36px; border-radius: 10px; }
-
-.sc-imp-service-logo img {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
-  object-fit: contain;
-}
-
-.sc-imp-service-text {
-  display: grid;
-  min-width: 0;
-}
-
+.sc-imp-service-logo svg { width: 22px; height: 22px; }
+.sc-imp-service-logo img { width: 22px; height: 22px; object-fit: contain; }
+.sc-imp-service-logo.app img { width: 36px; height: 36px; }
+.sc-imp-service-text { display: grid; flex: 1; min-width: 0; }
 .sc-imp-service-name {
-  font-size: 14px;
-  font-weight: 700;
+  font-size: var(--sc-fs-14);
+  font-weight: 600;
+  color: var(--sc-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .sc-imp-service-state {
-  font-size: 11.5px;
-  opacity: 0.78;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--sc-fs-12);
+  color: var(--sc-text-muted);
 }
-
+.sc-imp-service.connected .sc-imp-service-state { color: var(--sc-text); }
 .sc-imp-service.connected .sc-imp-service-state::before {
   content: '';
-  display: inline-block;
+  flex: none;
   width: 7px;
   height: 7px;
-  margin-right: 5px;
   border-radius: 50%;
-  background: currentColor;
-  vertical-align: 1px;
+  background: var(--sc-success);
 }
-
-.sc-imp-service-actions {
-  display: flex;
-  gap: 6px;
-  padding: 0 10px 10px;
-}
-
-.sc-imp-service-actions button {
-  flex: 1;
+.sc-imp-logout {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
   height: 28px;
-  padding: 0 8px;
-  border-radius: 8px;
-  font-size: 12px;
+  padding: 0;
+  border: none;
+  border-radius: var(--sc-r-sm);
+  background: none;
+  color: var(--sc-text-subtle);
+  font: inherit;
+  font-size: var(--sc-fs-12);
+  cursor: pointer;
+}
+.sc-imp-logout:hover { color: var(--sc-text); background: var(--sc-surface-raised); }
+.sc-imp-logout:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 2px; }
+.sc-imp-service-actions { display: flex; gap: 6px; }
+.sc-imp-service-actions .sc-overlay-btn {
+  flex: 1;
+  padding: 7px 10px;
+  font-size: var(--sc-fs-13);
+}
+
+/* "or" between the two ways to bring tracks in. */
+.sc-imp-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 18px;
+  color: var(--sc-text-subtle);
+  font-size: var(--sc-fs-12);
+}
+.sc-imp-or::before,
+.sc-imp-or::after { content: ''; flex: 1; height: 1px; background: var(--sc-border); }
+
+.sc-imp-stage { padding-top: 16px; border-top: 1px solid var(--sc-border); }
+.sc-imp-stage-title { margin: 0 0 10px; font-size: var(--sc-fs-16); font-weight: 700; color: var(--sc-text); }
+
+/* ===== Rail items that live under Settings ===== */
+.sc-nav-item[hidden] { display: none; }
+
+/* Back to Settings from a panel opened there; sits after the traffic lights. */
+.sc-window-back {
+  position: relative;
+  z-index: 1;
+  margin-left: 14px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: var(--sc-r-pill);
+  background: transparent;
+  color: var(--sc-text-muted);
+  font: inherit;
+  font-size: var(--sc-fs-12);
+  cursor: pointer;
+}
+.sc-window-back::before { content: '\2039'; margin-right: 6px; }
+.sc-window-back:hover { color: var(--sc-text); background: color-mix(in srgb, var(--sc-text) 8%, transparent); }
+.sc-window-back:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 2px; }
+.sc-window-back[hidden] { display: none; }
+
+/* ===== Keyboard keys: neutral, so the accent stays for actions and state ===== */
+.sc-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 26px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--sc-r-sm);
+  background: var(--sc-surface-raised);
+  color: var(--sc-text);
+  box-shadow: inset 0 0 0 1px var(--sc-border-strong), inset 0 -2px 0 var(--sc-border-strong);
+  font-family: inherit;
+  font-size: var(--sc-fs-12);
   font-weight: 600;
-  background: rgba(0, 0, 0, 0.16);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .2px;
   white-space: nowrap;
 }
-
-.sc-imp-service-actions button:hover {
-  background: rgba(0, 0, 0, 0.26);
+button.sc-kbd { cursor: pointer; }
+button.sc-kbd:hover,
+button.sc-kbd:focus-visible {
+  background: var(--sc-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--sc-accent), inset 0 -2px 0 var(--sc-accent);
+  outline: none;
 }
 
-.sc-imp-service-actions button[data-action="logout"] {
+/* ===== Settings sections ===== */
+.sc-set-nav {
+  position: sticky;
+  top: -28px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -28px -32px 8px;
+  padding: 14px 32px 12px;
+  background: var(--sc-bg);
+  border-bottom: 1px solid var(--sc-border);
+}
+.sc-set-nav button {
+  padding: 6px 12px;
+  border: none;
+  border-radius: var(--sc-r-pill);
+  background: var(--sc-surface-raised);
+  color: var(--sc-text-muted);
+  font: inherit;
+  font-size: var(--sc-fs-12);
+  font-weight: 500;
+  cursor: pointer;
+}
+.sc-set-nav button:hover { color: var(--sc-text); }
+.sc-set-nav button:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 2px; }
+.sc-set-section {
+  padding-top: 18px;
+  scroll-margin-top: 48px;
+}
+.sc-set-section + .sc-set-section { border-top: 1px solid var(--sc-border); margin-top: 12px; }
+.sc-set-section-title {
+  margin: 0 0 10px;
+  font-size: var(--sc-fs-16);
+  font-weight: 700;
+  color: var(--sc-text);
+}
+.sc-set-update { margin-top: 10px; }
+.sc-set-link .sc-overlay-btn { padding: 6px 14px; font-size: var(--sc-fs-13); }
+.sc-set-danger { margin-top: 24px; }
+.sc-set-danger-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-set-danger-row .sc-overlay-btn { flex: 0 1 auto; }
+.sc-set-version {
+  text-align: center;
+  margin-top: 24px;
+  color: var(--sc-text-subtle);
+  font-size: var(--sc-fs-12);
+}
+
+/* ===== Inline confirmation for destructive actions ===== */
+.sc-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--sc-r-md);
+  background: var(--sc-danger-soft);
+  box-shadow: inset 0 0 0 1px var(--sc-danger);
+}
+.sc-confirm-text { color: var(--sc-text); font-size: var(--sc-fs-13); }
+.sc-confirm-actions { display: flex; gap: 8px; }
+.sc-confirm-actions .sc-overlay-btn { padding: 6px 14px; font-size: var(--sc-fs-13); }
+
+/* ===== Empty states ===== */
+.sc-empty {
+  list-style: none;
+  padding: 18px 4px;
+  color: var(--sc-text-muted);
+  font-size: var(--sc-fs-13);
+  line-height: 1.5;
+}
+.sc-empty strong { display: block; color: var(--sc-text); font-weight: 600; margin-bottom: 2px; }
+
+/* ===== Equalizer ===== */
+.sc-eq-save-row { display: flex; gap: 8px; margin-top: 10px; }
+.sc-eq-save-row .sc-overlay-input { flex: 1; min-width: 0; }
+#sc-eq-custom-presets:not(:empty) { margin-top: 10px; }
+.sc-eq-off .sc-eq-bands,
+.sc-eq-off .sc-eq-plot { opacity: .45; filter: grayscale(1); transition: opacity var(--sc-dur-base), filter var(--sc-dur-base); }
+
+/* ===== Theme picker: a grid of cards with a small mock of the app ===== */
+#sc-themes-grid,
+#sc-custom-themes-grid:has(.sc-theme-card) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.sc-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--sc-r-lg);
+  background: var(--sc-surface);
+  border: 2px solid var(--sc-border);
+  cursor: pointer;
+  transition: border-color var(--sc-dur-fast);
+}
+.sc-theme-card:hover { border-color: var(--sc-border-strong); }
+.sc-theme-card.active { border-color: var(--sc-accent); }
+.sc-theme-card:focus-visible { outline: 2px solid var(--sc-accent); outline-offset: 2px; }
+.sc-theme-card-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.sc-theme-name { font-size: var(--sc-fs-13); font-weight: 600; color: var(--sc-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-theme-preview {
+  position: relative;
+  display: block;
+  height: 74px;
+  border-radius: var(--sc-r-md);
+  border: 1px solid;
+  overflow: hidden;
+}
+.sc-theme-preview i { position: absolute; display: block; border-radius: 3px; }
+.sc-theme-preview .sc-tp-top { left: 0; right: 0; top: 0; height: 12px; border-radius: 0; }
+.sc-theme-preview .sc-tp-line { left: 10px; top: 22px; width: 62%; height: 6px; opacity: .85; }
+.sc-theme-preview .sc-tp-short { top: 34px; width: 38%; opacity: .5; }
+.sc-theme-preview .sc-tp-accent { right: 10px; top: 22px; width: 18px; height: 18px; border-radius: 50%; }
+.sc-theme-preview .sc-tp-bar { left: 0; right: 0; bottom: 0; height: 14px; border-radius: 0; }
+
+/* A labelled control inside a group, after another control. */
+.sc-overlay-subgroup { margin-top: 14px; }
+
+/* ===== Import: matched tracks ===== */
+.sc-imp-matches { list-style: none; margin: 10px 0 14px; padding: 0; }
+.sc-imp-match {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--sc-border);
+}
+.sc-imp-match:last-child { border-bottom: none; }
+.sc-imp-match-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sc-imp-match-src { display: grid; flex: 1; min-width: 0; }
+.sc-imp-match-title,
+.sc-imp-match-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-imp-match-title { font-size: var(--sc-fs-14); font-weight: 600; color: var(--sc-text); }
+.sc-imp-match-meta { font-size: var(--sc-fs-12); color: var(--sc-text-muted); }
+.sc-imp-badge {
   flex: none;
-  opacity: 0.8;
+  padding: 3px 8px;
+  border-radius: var(--sc-r-pill);
+  font-size: var(--sc-fs-11);
+  font-weight: 600;
+  color: var(--sc-success);
+  background: color-mix(in srgb, var(--sc-success) 14%, transparent);
 }
+.sc-imp-match[data-status="uncertain"] .sc-imp-badge { color: var(--sc-warning); background: color-mix(in srgb, var(--sc-warning) 14%, transparent); }
+.sc-imp-match[data-status="missing"] .sc-imp-badge { color: var(--sc-danger); background: var(--sc-danger-soft); }
+.sc-imp-match .sc-custom-dropdown-trigger { padding: 8px 12px; font-size: var(--sc-fs-13); }
+.sc-imp-match .sc-custom-dropdown-item { padding: 9px 12px; font-size: var(--sc-fs-13); line-height: 1.35; }
+.sc-imp-match .sc-custom-dropdown-menu { max-height: 280px; }
 
-.sc-imp-service button:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: -3px;
-  border-radius: 10px;
-}
+/* What was read from the source, before matching. */
+.sc-imp-preview { list-style: none; margin: 8px 0 12px; padding: 0; border-radius: var(--sc-r-md); background: var(--sc-surface); box-shadow: inset 0 0 0 1px var(--sc-border); }
+.sc-imp-preview li { display: flex; gap: 8px; align-items: baseline; padding: 8px 12px; border-bottom: 1px solid var(--sc-border); min-width: 0; }
+.sc-imp-preview li:last-child { border-bottom: none; }
+.sc-imp-preview:empty { display: none; }
+.sc-imp-preview-title { font-size: var(--sc-fs-13); color: var(--sc-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-imp-preview-artist { flex: none; max-width: 45%; font-size: var(--sc-fs-12); color: var(--sc-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-imp-preview-more { font-size: var(--sc-fs-12); color: var(--sc-text-muted); }

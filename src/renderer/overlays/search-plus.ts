@@ -139,7 +139,7 @@ export function getSearchPlusScript(): string {
         };
       });
       window.addEventListener('popstate', noteRoute);
-      setInterval(noteRoute, 1000);
+      window.__scEvery(noteRoute, 2000);
       noteRoute();
 
       function typing(el) {

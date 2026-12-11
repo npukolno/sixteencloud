@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'crypto';
 import { IPC_CHANNELS } from '../shared/constants';
 import { logInfo, logWarn } from './logger';
 import { assertMainRenderer, getStore, resolveTrackStream, streamResponseToFile } from './ipc';
-import { downloadAudioInput, runDownloadFfmpeg } from './ipc/downloader';
+import { prepareAudioInput, runDownloadFfmpeg } from './ipc/downloader';
 import { readFileHead } from './ipc/net';
 import { isHlsPlaylistBuffer } from './ipc/validators';
 import { isAllowedMediaUrl, isTrustedSoundCloudUrl } from '../shared/security';
@@ -214,10 +214,15 @@ async function saveTrack(data: OfflineCacheRequest, signal: AbortSignal): Promis
     let fileSize = await streamResponseToFile(resp, tempFilePath, limit);
     let staged = tempFilePath;
     if (isHlsPlaylistBuffer(readFileHead(tempFilePath, 16))) {
-      await runDownloadFfmpeg([
-        '-v', 'error', '-nostdin', ...downloadAudioInput(tempFilePath, true, resp.url || data.audioUrl),
-        '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '128k', '-fs', String(limit), '-n', converted,
-      ], signal);
+      const input = await prepareAudioInput(tempFilePath, resp.url || data.audioUrl, { maxBytes: limit, signal });
+      try {
+        await runDownloadFfmpeg([
+          '-v', 'error', '-nostdin', ...input.args,
+          '-map', '0:a:0', '-c:a', 'libmp3lame', '-b:a', '128k', '-fs', String(limit), '-n', converted,
+        ], signal);
+      } finally {
+        input.cleanup();
+      }
       fileSize = fs.statSync(converted).size;
       staged = converted;
     }

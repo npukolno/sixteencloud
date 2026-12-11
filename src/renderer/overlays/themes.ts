@@ -78,7 +78,7 @@ export function getThemesOverlayHTML(): string {
 export function getThemesOverlayScript(): string {
   const _tr = JSON.stringify(getScriptTranslations([
     'themes.export', 'themes.delete', 'themes.delete_confirm', 'themes.saved',
-    'themes.imported', 'themes.import_error', 'themes.name_required', 'themes.drop_here',
+    'themes.imported', 'themes.import', 'themes.import_error', 'themes.name_required', 'themes.drop_here',
   ]));
   return `
     (function() {
@@ -107,7 +107,8 @@ export function getThemesOverlayScript(): string {
       // Generate full CSS from the theme's surface palette. The accent is
       // deliberately NOT emitted here: settings.accentColor owns --sc-accent
       // app-wide, so themes and the accent picker never fight each other.
-      function genCSS(bg, surface, _accent, text, border, secondary) {
+      // overlayOnly: the page keeps SoundCloud's own styling (see setSoundCloudMode).
+      function genCSS(bg, surface, _accent, text, border, secondary, overlayOnly) {
         bg = normalizeColor(bg, '#101114');
         surface = normalizeColor(surface, '#17191e');
         text = normalizeColor(text, '#f4f5f7');
@@ -126,8 +127,8 @@ export function getThemesOverlayScript(): string {
           '#sc-overlay-container .sc-overlay-toggle{border-color:'+border+' !important;}',
           '#sc-overlay-container .sc-overlay-toggle-label,#sc-overlay-container .sc-overlay-list-item-title{color:'+text+' !important;}',
           '#sc-overlay-container .sc-overlay-label,#sc-overlay-container .sc-overlay-hint,#sc-overlay-container .sc-overlay-list-item-sub{color:'+secondary+' !important;}',
-          '#sc-overlay-container .sc-overlay-btn-secondary{background:'+surface+' !important;color:'+text+' !important;border:1px solid '+border+' !important;}',
-          '#sc-overlay-container .sc-overlay-btn-primary{background:var(--sc-accent) !important;border-color:var(--sc-accent) !important;}',
+          '#sc-overlay-container .sc-overlay-btn-secondary:not(:disabled){background:'+surface+' !important;color:'+text+' !important;border:1px solid '+border+' !important;}',
+          '#sc-overlay-container .sc-overlay-btn-primary:not(:disabled){background:var(--sc-accent) !important;border-color:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-switch input:checked + .sc-overlay-switch-slider{background:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-badge{background:rgba(var(--sc-accent-rgb), 0.2) !important;color:var(--sc-accent) !important;}',
           '#sc-overlay-container .sc-overlay-progress-bar{background:var(--sc-accent) !important;}',
@@ -136,6 +137,7 @@ export function getThemesOverlayScript(): string {
           '#sc-overlay-container .sc-overlay-user-name,#sc-overlay-container .sc-overlay-download-title,#sc-overlay-container .sc-overlay-list-item-title,#sc-overlay-container #sc-discord-preview-app,#sc-overlay-container #sc-discord-preview-title{color:'+text+' !important;}',
           '#sc-overlay-container .sc-overlay-user-id,#sc-overlay-container .sc-overlay-download-artist,#sc-overlay-container .sc-overlay-list-item-sub,#sc-overlay-container #sc-discord-preview-artist,#sc-overlay-container #sc-discord-preview-time{color:'+secondary+' !important;}',
           '#sc-overlay-container .sc-overlay-download-item,#sc-overlay-container .sc-overlay-list-item,#sc-overlay-container .sc-overlay-section{border-color:'+border+' !important;}',
+        ].concat(overlayOnly ? [] : [
           'body,.l-container,.l-top-bar,.header,.l-fluid-fixed,.l-main,.stream,',
           '.sound__body,.listenDetails,.fullHero,.fullListenHero,',
           '.profileHeaderBackground,.userInfoBar,',
@@ -285,7 +287,7 @@ export function getThemesOverlayScript(): string {
           '.spotlight__overlay{',
           '  background:rgba(0,0,0,0.7) !important;',
           '}',
-        ].join('\\n');
+        ]).join('\\n');
       }
 
       var BUILTIN_THEMES = {
@@ -302,7 +304,7 @@ export function getThemesOverlayScript(): string {
         'light': {
           name: 'Light',
           colors: ['#fff','#f2f2f2','#f50','#222','#fff'],
-          get css() { return genCSS('#f8f8f8','#ffffff','#ff5500','#222222','#e5e5e5','#666666'); }
+          get css() { return genCSS('#f8f8f8','#ffffff','#ff5500','#222222','#e5e5e5','#5f6368', true); }
         },
         'nord': {
           name: 'Nord',
@@ -433,6 +435,37 @@ export function getThemesOverlayScript(): string {
         el.addEventListener('input', updatePreview);
       });
 
+      // SoundCloud has its own light and dark looks (body.theme-light/-dark,
+      // remembered in localStorage). Painting a light palette over its dark
+      // look left white text on white, so a theme switches SoundCloud to the
+      // matching look, and the default theme gives back whatever it had before.
+      var SC_THEME_KEY = 'V2::local::theme';
+      var SC_THEME_BEFORE = 'sc16:sc-theme-before';
+      function scThemeClass(stored) {
+        var mode = '';
+        try { mode = (JSON.parse(stored || 'null') || {}).theme || ''; } catch (e) {}
+        if (mode !== 'light' && mode !== 'dark') mode = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        return 'theme-' + mode;
+      }
+      function setSoundCloudMode(mode) {
+        try {
+          var before = localStorage.getItem(SC_THEME_BEFORE);
+          var stored;
+          if (mode) {
+            if (before === null) localStorage.setItem(SC_THEME_BEFORE, localStorage.getItem(SC_THEME_KEY) || '');
+            stored = JSON.stringify({ theme: mode });
+            localStorage.setItem(SC_THEME_KEY, stored);
+          } else {
+            if (before === null) return;
+            localStorage.removeItem(SC_THEME_BEFORE);
+            if (before) localStorage.setItem(SC_THEME_KEY, before); else localStorage.removeItem(SC_THEME_KEY);
+            stored = before;
+          }
+          document.body.classList.remove('theme-light', 'theme-dark');
+          document.body.classList.add(scThemeClass(stored));
+        } catch (e) {}
+      }
+
       function applyTheme(id) {
         var allThemes = Object.assign({}, BUILTIN_THEMES, customThemes);
         var theme = allThemes[id];
@@ -451,6 +484,11 @@ export function getThemesOverlayScript(): string {
           var customStyle = document.getElementById('sc-custom-css');
           if (customStyle) document.head.insertBefore(style, customStyle);
           else document.head.appendChild(style);
+          var bg = /^#([0-9a-f]{6})/i.exec(getComputedStyle(document.documentElement).getPropertyValue('--sc-bg').trim());
+          var v = bg ? parseInt(bg[1], 16) : 0;
+          setSoundCloudMode((((v >> 16) & 255) * 299 + ((v >> 8) & 255) * 587 + (v & 255) * 114) < 140000 ? 'dark' : 'light');
+        } else {
+          setSoundCloudMode(null);
         }
 
         api.storeSet('themes.active', id);
@@ -464,17 +502,34 @@ export function getThemesOverlayScript(): string {
 
       function safeColor(value) { return normalizeColor(value, '#333333'); }
 
+      // A small mock of the app in the theme's colours: page, top bar, text, accent, player bar.
+      function themePreview(colors) {
+        var c = (colors || []).map(safeColor);
+        return '<div class="sc-theme-preview" aria-hidden="true" style="background:' + c[0] + ';border-color:' + (c[4] || c[1]) + '">' +
+          '<i class="sc-tp-top" style="background:' + c[1] + '"></i>' +
+          '<i class="sc-tp-line" style="background:' + c[3] + '"></i>' +
+          '<i class="sc-tp-line sc-tp-short" style="background:' + c[3] + '"></i>' +
+          '<i class="sc-tp-accent" style="background:' + c[2] + '"></i>' +
+          '<i class="sc-tp-bar" style="background:' + c[1] + '"></i>' +
+          '</div>';
+      }
+
+      function bindCardKeys(root) {
+        root.querySelectorAll('.sc-theme-card').forEach(function(card) {
+          card.addEventListener('keydown', function(e) {
+            if ((e.key === 'Enter' || e.key === ' ') && e.target === card) { e.preventDefault(); card.click(); }
+          });
+        });
+      }
+
       function renderBuiltinGrid() {
         grid.innerHTML = Object.keys(BUILTIN_THEMES).map(function(id) {
           var th = BUILTIN_THEMES[id];
           var isActive = id === activeTheme;
-          return '<div class="sc-theme-card' + (isActive ? ' active' : '') + '" data-theme="' + id + '" style="cursor:pointer;padding:12px;background:var(--sc-surface);border-radius:8px;border:2px solid ' + (isActive ? 'var(--sc-accent)' : 'var(--sc-border)') + ';margin-bottom:8px;">' +
-            '<div style="font-size:14px;font-weight:600;color:var(--sc-text);margin-bottom:8px;">' + window.__scEscapeHtml(th.name) + '</div>' +
-            '<div style="display:flex;gap:4px;">' +
-            th.colors.map(function(c) {
-              return '<div style="width:24px;height:24px;border-radius:50%;background:' + safeColor(c) + ';border:1px solid var(--sc-border-strong);"></div>';
-            }).join('') +
-            '</div></div>';
+          return '<div class="sc-theme-card' + (isActive ? ' active' : '') + '" data-theme="' + id + '" role="button" tabindex="0" aria-pressed="' + isActive + '">' +
+            '<div class="sc-theme-name">' + window.__scEscapeHtml(th.name) + '</div>' +
+            themePreview(th.colors) +
+            '</div>';
         }).join('');
 
         grid.querySelectorAll('.sc-theme-card').forEach(function(card) {
@@ -482,6 +537,7 @@ export function getThemesOverlayScript(): string {
             applyTheme(card.getAttribute('data-theme'));
           });
         });
+        bindCardKeys(grid);
       }
 
       function renderCustomGrid() {
@@ -493,19 +549,16 @@ export function getThemesOverlayScript(): string {
         customGrid.innerHTML = ids.map(function(id) {
           var th = customThemes[id];
           var isActive = id === activeTheme;
-          return '<div class="sc-theme-card' + (isActive ? ' active' : '') + '" data-theme="' + window.__scEscapeHtml(id) + '" style="cursor:pointer;padding:12px;background:var(--sc-surface);border-radius:8px;border:2px solid ' + (isActive ? 'var(--sc-accent)' : 'var(--sc-border)') + ';margin-bottom:8px;position:relative;">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-              '<div style="font-size:14px;font-weight:600;color:var(--sc-text);">' + window.__scEscapeHtml(th.name) + '</div>' +
+          return '<div class="sc-theme-card' + (isActive ? ' active' : '') + '" data-theme="' + window.__scEscapeHtml(id) + '" role="button" tabindex="0" aria-pressed="' + isActive + '">' +
+            '<div class="sc-theme-card-head">' +
+              '<div class="sc-theme-name">' + window.__scEscapeHtml(th.name) + '</div>' +
               '<div style="display:flex;gap:4px;">' +
-                '<button class="sc-ct-export" data-id="' + window.__scEscapeHtml(id) + '" style="background:none;border:1px solid var(--sc-border-strong);color:var(--sc-text-muted);border-radius:4px;padding:2px 6px;font-size:10px;cursor:pointer;">' + _t('themes.export') + '</button>' +
-                '<button class="sc-ct-delete" data-id="' + window.__scEscapeHtml(id) + '" style="background:none;border:1px solid var(--sc-danger);color:var(--sc-danger);border-radius:4px;padding:2px 6px;font-size:10px;cursor:pointer;">' + _t('themes.delete') + '</button>' +
+                '<button class="sc-ct-export" data-id="' + window.__scEscapeHtml(id) + '" style="background:none;border:1px solid var(--sc-border-strong);color:var(--sc-text-muted);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;">' + _t('themes.export') + '</button>' +
+                '<button class="sc-ct-delete" data-id="' + window.__scEscapeHtml(id) + '" style="background:none;border:1px solid var(--sc-danger);color:var(--sc-danger);border-radius:4px;padding:2px 6px;font-size:11px;cursor:pointer;">' + _t('themes.delete') + '</button>' +
               '</div>' +
             '</div>' +
-            '<div style="display:flex;gap:4px;">' +
-            th.colors.map(function(c) {
-              return '<div style="width:24px;height:24px;border-radius:50%;background:' + safeColor(c) + ';border:1px solid var(--sc-border-strong);"></div>';
-            }).join('') +
-            '</div></div>';
+            themePreview(th.colors) +
+            '</div>';
         }).join('');
 
         customGrid.querySelectorAll('.sc-theme-card').forEach(function(card) {
@@ -514,6 +567,7 @@ export function getThemesOverlayScript(): string {
             applyTheme(card.getAttribute('data-theme'));
           });
         });
+        bindCardKeys(customGrid);
 
         customGrid.querySelectorAll('.sc-ct-export').forEach(function(btn) {
           btn.addEventListener('click', function(e) {

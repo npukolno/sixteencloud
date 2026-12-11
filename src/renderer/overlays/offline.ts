@@ -35,7 +35,7 @@ export function getOfflineOverlayHTML(): string {
           <button class="sc-overlay-btn sc-overlay-btn-danger" id="sc-offline-clear" style="font-size: 12px; padding: 4px 10px;">${t('offline.clear_all')}</button>
         </div>
         <ul class="sc-overlay-list" id="sc-offline-list" style="margin-top: 8px; max-height: 300px; overflow-y: auto;"></ul>
-        <div id="sc-offline-empty" style="color: var(--sc-text-subtle); font-size: 13px; text-align: center; padding: 20px 0;">${t('offline.no_cached')}</div>
+        <div id="sc-offline-empty" class="sc-empty" style="text-align: center;"><strong>${t('offline.no_cached')}</strong>${t('offline.empty_hint')}</div>
       </div>
     </div>
   `;

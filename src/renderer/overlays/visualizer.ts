@@ -1242,10 +1242,31 @@ export function getVisualizerScript(): string {
         }
       }
       var modalObsTimer = null;
+      // SoundCloud toggles classes all over the page all the time; only
+      // records that can open or close a dialog are worth a layout-reading check.
+      function modalMutation(m) {
+        if (m.type === 'attributes') {
+          if (m.attributeName === 'aria-hidden') return true;
+          var cls = m.target && typeof m.target.className === 'string' ? m.target.className : '';
+          return cls.indexOf('modal') !== -1;
+        }
+        if (m.target === document.body) return true;
+        var lists = [m.addedNodes, m.removedNodes];
+        for (var l = 0; l < lists.length; l++) {
+          for (var i = 0; i < lists[l].length; i++) {
+            var node = lists[l][i];
+            if (node.nodeType === 1 && node.matches && node.matches(MODAL_SELECTORS)) return true;
+          }
+        }
+        return false;
+      }
       function bindModalObserver() {
         if (typeof MutationObserver !== 'function' || !document.body) return;
-        new MutationObserver(function() {
-          if (modalObsTimer) return;
+        new MutationObserver(function(mutations) {
+          if (modalObsTimer || !on()) return;
+          var relevant = false;
+          for (var i = 0; i < mutations.length && !relevant; i++) relevant = modalMutation(mutations[i]);
+          if (!relevant) return;
           modalObsTimer = setTimeout(function() {
             modalObsTimer = null;
             modalCheckAt = 0;
@@ -1362,8 +1383,8 @@ export function getVisualizerScript(): string {
       // Safety net for playback that starts without a click on our play button
       // (autoplay, media keys, auto-advance): one cheap probe per second, and
       // the draw loop itself is left stopped while paused.
-      setInterval(function() {
-        if (!raf && on() && !document.hidden && isPlaying()) startLoop();
+      window.__scEvery(function() {
+        if (!raf && on() && isPlaying()) startLoop();
       }, 1000);
       document.addEventListener('visibilitychange', function() {
         if (document.hidden) stopLoop();

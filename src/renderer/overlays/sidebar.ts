@@ -220,7 +220,7 @@ export function getSidebarOverlayScript(): string {
         var c = window.__scPlayer && window.__scPlayer.current();
         return c ? c.path : '';
       }
-      setInterval(function() {
+      window.__scEvery(function() {
         if (!pendingSeek) return;
         if (Date.now() > pendingSeek.until) { pendingSeek = null; return; }
         var au = window.__scAudioElement;
@@ -228,7 +228,7 @@ export function getSidebarOverlayScript(): string {
         var target = pendingSeek.time;
         pendingSeek = null;
         seekNow(target);
-      }, 400);
+      }, 400, { background: true });
       function open(b) {
         if (!b || !b.url) return;
         if (!b.time) {

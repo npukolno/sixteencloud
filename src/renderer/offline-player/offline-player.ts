@@ -1,5 +1,6 @@
 import type { PlayerSnapshot } from '../../shared/types';
 import { MINI_ICON_BODY } from '../../shared/icons';
+import { readableTextOn } from '../../shared/contrast';
 
 interface OfflineTrack { id: string; title: string; artist: string; pinned: boolean }
 interface OfflineLibrary { tracks: OfflineTrack[]; strings: Record<string, string>; language: string; light: boolean; antiDpi: boolean; accent?: string }
@@ -87,7 +88,15 @@ function updateConnection(): void {
 function renderTracks(): void {
   const query = search.value.trim().toLocaleLowerCase();
   const matching = tracks.filter(track => `${track.title} ${track.artist}`.toLocaleLowerCase().includes(query));
-  empty.textContent = strings[tracks.length ? 'offline.no_results' : 'offline.no_cached'];
+  if (tracks.length) empty.textContent = strings['offline.no_results'];
+  else {
+    // Nothing saved yet: say how tracks get here, not just that there are none.
+    const title = document.createElement('strong');
+    const hint = document.createElement('span');
+    title.textContent = strings['offline.no_cached'];
+    hint.textContent = strings['offline.empty_hint'];
+    empty.replaceChildren(title, hint);
+  }
   empty.hidden = matching.length > 0;
   list.replaceChildren(...matching.map(track => {
     const item = document.createElement('li');
@@ -178,7 +187,10 @@ async function loadLibrary(): Promise<void> {
   document.title = strings['offline.title'];
   document.documentElement.lang = data.language;
   document.documentElement.classList.toggle('light', data.light);
-  if (data.accent && /^#[0-9a-f]{3,8}$/i.test(data.accent)) document.documentElement.style.setProperty('--accent', data.accent);
+  if (data.accent && /^#[0-9a-f]{3,8}$/i.test(data.accent)) {
+    document.documentElement.style.setProperty('--accent', data.accent);
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(data.accent)) document.documentElement.style.setProperty('--accent-fg', readableTextOn(data.accent));
+  }
   search.placeholder = strings['offline.search'];
   search.setAttribute('aria-label', strings['offline.search']);
   updateConnection();

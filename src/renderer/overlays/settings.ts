@@ -8,6 +8,16 @@ export function getSettingsOverlayHTML(): string {
       <h2>${t('settings.title')}</h2>
     </div>
     <div class="sc-overlay-body">
+      <nav class="sc-set-nav" aria-label="${t('settings.sections')}">
+        <button type="button" data-section="general">${t('settings.section_general')}</button>
+        <button type="button" data-section="appearance">${t('settings.section_appearance')}</button>
+        <button type="button" data-section="shortcuts">${t('settings.section_shortcuts')}</button>
+        <button type="button" data-section="connections">${t('settings.section_connections')}</button>
+        <button type="button" data-section="data">${t('settings.section_data')}</button>
+      </nav>
+
+      <section class="sc-set-section" id="sc-set-sec-general" aria-labelledby="sc-set-h-general">
+      <h3 class="sc-set-section-title" id="sc-set-h-general">${t('settings.section_general')}</h3>
       <div class="sc-overlay-group">
         <span class="sc-overlay-label">${t('settings.language')}</span>
         <select class="sc-overlay-select" id="sc-set-language">
@@ -15,27 +25,52 @@ export function getSettingsOverlayHTML(): string {
           <option value="ru">Русский</option>
         </select>
       </div>
-
-      <div class="sc-overlay-toggle" style="margin-top: 12px;">
-        <span class="sc-overlay-toggle-label">${t('settings.start_minimized')}</span>
+      <div class="sc-overlay-toggle">
+        <div>
+          <span class="sc-overlay-toggle-label">${t('settings.start_minimized')}</span>
+        </div>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-minimized">
           <span class="sc-overlay-switch-slider"></span>
         </label>
       </div>
-
       <div class="sc-overlay-toggle">
-        <span class="sc-overlay-toggle-label">${t('settings.launch_startup')}</span>
+        <div>
+          <span class="sc-overlay-toggle-label">${t('settings.launch_startup')}</span>
+        </div>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-startup">
           <span class="sc-overlay-switch-slider"></span>
         </label>
       </div>
+      <div class="sc-overlay-toggle">
+        <div>
+          <span class="sc-overlay-toggle-label">${t('settings.auto_update')}</span>
+        </div>
+        <label class="sc-overlay-switch">
+          <input type="checkbox" id="sc-set-autoupdate" checked>
+          <span class="sc-overlay-switch-slider"></span>
+        </label>
+      </div>
 
-      <div class="sc-overlay-toggle" style="margin-top: 16px;">
+      <div class="sc-overlay-group sc-set-update">
+        <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-set-check-update">
+          ${t('settings.check_updates')}
+        </button>
+        <div class="sc-overlay-hint" id="sc-set-update-status"></div>
+        <button class="sc-overlay-btn sc-overlay-btn-primary sc-overlay-btn-full" id="sc-set-download-update" style="display:none;margin-top:6px;"></button>
+        <div id="sc-set-update-progress" style="display:none;margin-top:6px;width:100%;height:6px;background:var(--sc-surface-raised);border-radius:3px;overflow:hidden;">
+          <div id="sc-set-update-progress-fill" style="height:100%;width:0%;background:var(--sc-accent);border-radius:3px;transition:width 0.3s;"></div>
+        </div>
+      </div>
+      </section>
+
+      <section class="sc-set-section" id="sc-set-sec-appearance" aria-labelledby="sc-set-h-appearance">
+      <h3 class="sc-set-section-title" id="sc-set-h-appearance">${t('settings.section_appearance')}</h3>
+      <div class="sc-overlay-toggle">
         <div>
           <span class="sc-overlay-toggle-label">${t('settings.dynamic_accent')}</span>
-          <div style="font-size:11px;opacity:.6;margin-top:2px;">${t('settings.dynamic_accent_desc')}</div>
+          <div class="sc-overlay-hint">${t('settings.dynamic_accent_desc')}</div>
         </div>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-dynaccent">
@@ -59,55 +94,10 @@ export function getSettingsOverlayHTML(): string {
         </div>
       </div>
 
-      <div class="sc-overlay-group" style="margin-top: 16px;">
-        <span class="sc-overlay-label">${t('settings.keyboard_shortcuts')}</span>
-        <div id="sc-set-keybinds">
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.bookmarks_sidebar')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="sidebar"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.toggle_rail')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="rail"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.play_pause')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="playPause"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.volume')} ↑</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="volumeUp"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.volume')} ↓</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="volumeDown"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.mini_player')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="miniPlayer"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.kb_seek_back')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="seekBack"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.kb_seek_forward')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="seekForward"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.kb_loop_ab')}</span>
-            <button class="sc-overlay-badge sc-keybind-btn" type="button" data-action="loopAB"></button>
-          </div>
-          <div class="sc-overlay-list-item">
-            <span class="sc-overlay-list-item-title">${t('settings.close_panel')}</span>
-            <span class="sc-overlay-badge">Esc</span>
-          </div>
+      <div class="sc-overlay-toggle">
+        <div>
+          <span class="sc-overlay-toggle-label">${t('settings.visualizer')}</span>
         </div>
-        <div id="sc-keybind-hint" style="font-size: 12px; color: var(--sc-text-muted); margin-top: 8px; min-height: 16px;">${t('settings.press_new_key')}</div>
-      </div>
-
-      <div class="sc-overlay-toggle" style="margin-top: 16px;">
-        <span class="sc-overlay-toggle-label">${t('settings.visualizer')}</span>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-visualizer" checked>
           <span class="sc-overlay-switch-slider"></span>
@@ -115,7 +105,7 @@ export function getSettingsOverlayHTML(): string {
       </div>
 
       <div id="sc-set-visualizer-type-group" style="margin-left: 24px; margin-top: 8px; display: none;">
-        <span class="sc-overlay-label" style="font-size: 12px;">${t('settings.visualizer_type')}</span>
+        <span class="sc-overlay-label">${t('settings.visualizer_type')}</span>
         <div class="sc-custom-dropdown" id="sc-set-visualizer-type-dropdown" style="margin-top: 4px;">
           <div class="sc-custom-dropdown-trigger" id="sc-set-visualizer-type-trigger">
             <span id="sc-set-visualizer-type-value">${t('settings.viz_side')}</span>
@@ -136,73 +126,133 @@ export function getSettingsOverlayHTML(): string {
         </div>
       </div>
 
-      <div class="sc-overlay-toggle" style="margin-top: 16px;">
+      <div class="sc-overlay-toggle">
         <div>
           <span class="sc-overlay-toggle-label">${t('settings.battery_saver')}</span>
-          <div style="font-size:11px;opacity:.6;margin-top:2px;">${t('settings.battery_saver_desc')}</div>
+          <div class="sc-overlay-hint">${t('settings.battery_saver_desc')}</div>
         </div>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-battery-saver" checked>
           <span class="sc-overlay-switch-slider"></span>
         </label>
       </div>
-
-      <div class="sc-overlay-toggle" style="margin-top: 16px;">
+      <div class="sc-overlay-toggle">
         <div>
           <span class="sc-overlay-toggle-label">${t('settings.ambient')}</span>
-          <div style="font-size:11px;opacity:.6;margin-top:2px;">${t('settings.ambient_desc')}</div>
+          <div class="sc-overlay-hint">${t('settings.ambient_desc')}</div>
         </div>
         <label class="sc-overlay-switch">
           <input type="checkbox" id="sc-set-ambient" checked>
           <span class="sc-overlay-switch-slider"></span>
         </label>
       </div>
+      </section>
 
-      <div class="sc-overlay-toggle" style="margin-top: 16px;">
-        <span class="sc-overlay-toggle-label">${t('settings.auto_update')}</span>
-        <label class="sc-overlay-switch">
-          <input type="checkbox" id="sc-set-autoupdate" checked>
-          <span class="sc-overlay-switch-slider"></span>
-        </label>
+      <section class="sc-set-section" id="sc-set-sec-shortcuts" aria-labelledby="sc-set-h-shortcuts">
+      <h3 class="sc-set-section-title" id="sc-set-h-shortcuts">${t('settings.keyboard_shortcuts')}</h3>
+      <div class="sc-overlay-group">
+        <div id="sc-set-keybinds">
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.bookmarks_sidebar')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="sidebar"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.toggle_rail')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="rail"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.play_pause')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="playPause"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.volume')} ↑</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="volumeUp"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.volume')} ↓</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="volumeDown"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.mini_player')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="miniPlayer"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.kb_seek_back')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="seekBack"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.kb_seek_forward')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="seekForward"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.kb_loop_ab')}</span>
+            <button class="sc-kbd sc-keybind-btn" type="button" data-action="loopAB"></button>
+          </div>
+          <div class="sc-overlay-list-item">
+            <span class="sc-overlay-list-item-title">${t('settings.close_panel')}</span>
+            <kbd class="sc-kbd">Esc</kbd>
+          </div>
+        </div>
+        <div id="sc-keybind-hint" class="sc-overlay-hint" style="min-height: 16px;">${t('settings.press_new_key')}</div>
       </div>
+      </section>
 
-      <div class="sc-overlay-group" style="margin-top: 8px;">
-        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-set-check-update">
-          ${t('settings.check_updates')}
-        </button>
-        <div style="font-size: 12px; color: var(--sc-text-muted); margin-top: 6px;" id="sc-set-update-status"></div>
-        <button class="sc-overlay-btn sc-overlay-btn-primary sc-overlay-btn-full" id="sc-set-download-update" style="display:none;margin-top:6px;"></button>
-        <div id="sc-set-update-progress" style="display:none;margin-top:6px;width:100%;height:6px;background:var(--sc-surface-raised);border-radius:3px;overflow:hidden;">
-          <div id="sc-set-update-progress-fill" style="height:100%;width:0%;background:var(--sc-accent);border-radius:3px;transition:width 0.3s;"></div>
+      <section class="sc-set-section" id="sc-set-sec-connections" aria-labelledby="sc-set-h-connections">
+      <h3 class="sc-set-section-title" id="sc-set-h-connections">${t('settings.section_connections')}</h3>
+      <div class="sc-overlay-hint" style="margin: -4px 0 8px;">${t('settings.connections_desc')}</div>
+      <div class="sc-overlay-group">
+        <div class="sc-overlay-list-item sc-set-link">
+          <span class="sc-overlay-list-item-title">${t('nav.geo_bypass')}</span>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost sc-set-open" type="button" data-open="geo-bypass">${t('settings.open')}</button>
+        </div>
+        <div class="sc-overlay-list-item sc-set-link">
+          <span class="sc-overlay-list-item-title">${t('nav.discord_rp')}</span>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost sc-set-open" type="button" data-open="discord-rp">${t('settings.open')}</button>
+        </div>
+        <div class="sc-overlay-list-item sc-set-link">
+          <span class="sc-overlay-list-item-title">${t('nav.adblocker')}</span>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost sc-set-open" type="button" data-open="adblocker">${t('settings.open')}</button>
+        </div>
+        <div class="sc-overlay-list-item sc-set-link">
+          <span class="sc-overlay-list-item-title">${t('nav.auth_token')}</span>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost sc-set-open" type="button" data-open="auth-token">${t('settings.open')}</button>
+        </div>
+        <div class="sc-overlay-list-item sc-set-link">
+          <span class="sc-overlay-list-item-title">${t('nav.custom_css')}</span>
+          <button class="sc-overlay-btn sc-overlay-btn-ghost sc-set-open" type="button" data-open="custom-css">${t('settings.open')}</button>
         </div>
       </div>
+      </section>
 
-      <div class="sc-overlay-group" style="margin-top: 20px;">
+      <section class="sc-set-section" id="sc-set-sec-data" aria-labelledby="sc-set-h-data">
+      <h3 class="sc-set-section-title" id="sc-set-h-data">${t('settings.section_data')}</h3>
+      <div class="sc-overlay-group">
         <span class="sc-overlay-label">${t('settings.profile')}</span>
-        <div style="font-size:11px;opacity:.6;margin:2px 0 8px;">${t('settings.profile_desc')}</div>
+        <div class="sc-overlay-hint" style="margin: 0 0 8px;">${t('settings.profile_desc')}</div>
         <div style="display:flex;gap:8px;">
           <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-set-profile-export" style="flex:1;">${t('settings.profile_export')}</button>
           <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-set-profile-import" style="flex:1;">${t('settings.profile_import')}</button>
         </div>
-        <div id="sc-set-profile-status" style="font-size:12px;color:var(--sc-text-muted);margin-top:6px;min-height:16px;"></div>
+        <div id="sc-set-profile-status" class="sc-overlay-hint" style="min-height:16px;"></div>
       </div>
 
-      <div class="sc-overlay-group" style="margin-top: 20px;">
-        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-set-clear-cache">
-          ${t('settings.clear_cache')}
-        </button>
-        <button class="sc-overlay-btn sc-overlay-btn-secondary sc-overlay-btn-full" id="sc-set-reset-session">
-          ${t('settings.reset_session')}
-        </button>
+      <div class="sc-overlay-group sc-set-danger">
+        <span class="sc-overlay-label">${t('settings.danger_zone')}</span>
+        <div class="sc-set-danger-row">
+          <button class="sc-overlay-btn sc-overlay-btn-danger" id="sc-set-clear-cache">
+            ${t('settings.clear_cache')}
+          </button>
+          <button class="sc-overlay-btn sc-overlay-btn-danger" id="sc-set-reset-session">
+            ${t('settings.reset_session')}
+          </button>
+          <button class="sc-overlay-btn sc-overlay-btn-danger" id="sc-set-reset">
+            ${t('settings.reset_all')}
+          </button>
+        </div>
       </div>
+      </section>
 
-      <div class="sc-overlay-group" style="margin-top: 12px;">
-        <button class="sc-overlay-btn sc-overlay-btn-danger sc-overlay-btn-full" id="sc-set-reset">
-          ${t('settings.reset_all')}
-        </button>
-      </div>
-
-      <div style="text-align: center; margin-top: 20px; color: var(--sc-text-subtle); font-size: 12px;">
+      <div class="sc-set-version">
         SixteenCloud v${app.getVersion()}
       </div>
     </div>
@@ -211,12 +261,12 @@ export function getSettingsOverlayHTML(): string {
 
 export function getSettingsOverlayScript(): string {
   const _tr = JSON.stringify(getScriptTranslations([
-    'settings.checking', 'settings.update_available', 'settings.up_to_date',
+    'settings.checking', 'settings.press_new_key', 'settings.update_available', 'settings.up_to_date',
     'settings.check_failed', 'settings.clearing', 'settings.cache_cleared',
     'settings.clear_cache', 'settings.reset_confirm', 'settings.storage_failed',
     'settings.download_update', 'settings.downloading_update', 'settings.restart_to_update',
     'settings.profile_exported', 'settings.profile_imported', 'settings.profile_failed',
-    'common.yes', 'common.no',
+    'common.yes', 'common.no', 'settings.clear_cache_confirm', 'settings.reset_session_confirm',
   ]));
   const _appVersion = app.getVersion();
   return `
@@ -679,6 +729,9 @@ export function getSettingsOverlayScript(): string {
       });
 
       clearCache.addEventListener('click', function() {
+        window.__scConfirm(clearCache, _t('settings.clear_cache_confirm'), runClearCache);
+      });
+      function runClearCache() {
         clearCache.disabled = true;
         clearCache.textContent = _t('settings.clearing');
         api.settingsClearCache().then(function() {
@@ -691,32 +744,38 @@ export function getSettingsOverlayScript(): string {
             clearCache.disabled = false;
           }, 2000);
         });
-      });
+      }
       var resetSession = panel.querySelector('#sc-set-reset-session');
       resetSession.addEventListener('click', function() {
-        resetSession.disabled = true;
-        api.settingsResetSession().catch(function() {
-          window.__scToast?.(_t('settings.storage_failed'), { kind: 'error' });
-        }).finally(function() { resetSession.disabled = false; });
+        window.__scConfirm(resetSession, _t('settings.reset_session_confirm'), function() {
+          resetSession.disabled = true;
+          api.settingsResetSession().catch(function() {
+            window.__scToast?.(_t('settings.storage_failed'), { kind: 'error' });
+          }).finally(function() { resetSession.disabled = false; });
+        });
       });
 
       resetAll.addEventListener('click', function() {
-        var existing = panel.querySelector('#sc-confirm-reset');
-        if (existing) { existing.remove(); return; }
-        var box = document.createElement('div');
-        box.id = 'sc-confirm-reset';
-        box.style.cssText = 'margin-top:8px;padding:10px;background:var(--sc-danger-soft);border:1px solid var(--sc-danger);border-radius:6px;display:flex;align-items:center;justify-content:space-between;';
-        box.innerHTML = '<span style="color:var(--sc-danger);font-size:12px;">' + _t('settings.reset_confirm') + '</span><div style="display:flex;gap:6px;"><button id="sc-confirm-yes" style="background:var(--sc-danger);color:#fff;border:none;padding:4px 12px;border-radius:4px;cursor:pointer;font-size:12px;">' + _t('common.yes') + '</button><button id="sc-confirm-no" style="background:var(--sc-surface-raised);color:var(--sc-text);border:none;padding:4px 12px;border-radius:4px;cursor:pointer;font-size:12px;">' + _t('common.no') + '</button></div>';
-        resetAll.parentNode.insertBefore(box, resetAll.nextSibling);
-        box.querySelector('#sc-confirm-yes').onclick = function() {
+        window.__scConfirm(resetAll, _t('settings.reset_confirm'), function() {
           api.storeSet('settings', { startMinimized: false, launchOnStartup: false, accentColor: '#ff5500', autoUpdate: true, keybinds: {} }).then(function() {
             minimized.checked = false; startup.checked = false;
             _hsv = _hexToHsv('#ff5500') || { h: 16, s: 1, v: 1 };
             _renderAccent();
           });
-          box.remove();
-        };
-        box.querySelector('#sc-confirm-no').onclick = function() { box.remove(); };
+        });
+      });
+
+      // Section chips jump to their section; the links open the panels that moved here from the rail.
+      panel.querySelectorAll('.sc-set-nav [data-section]').forEach(function(chip) {
+        chip.addEventListener('click', function() {
+          var target = panel.querySelector('#sc-set-sec-' + chip.getAttribute('data-section'));
+          if (target) target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+      });
+      panel.querySelectorAll('.sc-set-open[data-open]').forEach(function(btn) {
+        btn.addEventListener('click', function() {
+          if (typeof window.__scOpenSection === 'function') window.__scOpenSection(btn.getAttribute('data-open'));
+        });
       });
 
     })();

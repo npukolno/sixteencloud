@@ -1,17 +1,18 @@
-import { app, net } from 'electron';
+import { app, nativeImage, net } from 'electron';
 import { execFile } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { logWarn } from './logger';
+import { dominantAccent, rgbToHsl } from '../shared/cover-accent';
 
 export interface CoverPalette {
   primary: string;
   secondary: string;
   tertiary: string;
   accent: string;
-  source?: 'accent' | 'matugen';
+  source?: 'accent' | 'matugen' | 'builtin';
 }
 
 const MEMORY_LIMIT = 240;
@@ -212,24 +213,6 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${to(r)}${to(g)}${to(b)}`;
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  const l = (max + min) / 2;
-  let h = 0;
-  let s = 0;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h /= 6;
-  }
-  return [h, s, l];
-}
-
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   const hue = (p: number, q: number, t: number) => {
     if (t < 0) t += 1;
@@ -254,7 +237,7 @@ function mixHex(a: string, b: string, t: number): string {
 // Use the extracted accent as-is, the way the desktop bar does: top stop is
 // the accent itself, bottom is a darker mix of the same hue. Near-neutral
 // covers stay neutral; a 1-bit channel difference must not become a hue.
-function buildAccentPalette(accentHex: string): CoverPalette {
+function buildAccentPalette(accentHex: string, source: CoverPalette['source'] = 'accent'): CoverPalette {
   const [h, s, l] = rgbToHsl(...hexToRgb(accentHex));
   const neutral = s < 0.12;
   const primary = neutral
@@ -265,7 +248,7 @@ function buildAccentPalette(accentHex: string): CoverPalette {
     secondary: mixHex(primary, '#ffffff', neutral ? 0.1 : 0.14),
     tertiary: mixHex(primary, '#000000', neutral ? 0.38 : 0.45),
     accent: primary,
-    source: 'accent',
+    source,
   };
 }
 
@@ -284,6 +267,16 @@ function runCoverAccent(file: string): Promise<string | null> {
       resolve(normalizeHex(stdout.trim()));
     });
   });
+}
+
+function builtinAccent(file: string): string | null {
+  try {
+    const image = nativeImage.createFromPath(file);
+    if (image.isEmpty()) return null;
+    return dominantAccent(image.resize({ width: 32, height: 32, quality: 'good' }).toBitmap());
+  } catch {
+    return null;
+  }
 }
 
 function runMatugen(file: string): Promise<CoverPalette | null> {
@@ -328,8 +321,15 @@ export async function getCoverPalette(url: unknown): Promise<CoverPalette | null
   const job = (async () => {
     const file = await downloadCover(url);
     if (!file) return null;
-    const accent = await runCoverAccent(file);
-    const palette = accent ? buildAccentPalette(accent) : await runMatugen(file);
+    // The quickshell script and matugen belong to Linux desktop setups; elsewhere
+    // they are never there, so do not spawn processes just to find that out.
+    const desktopTools = process.platform === 'linux';
+    const accent = desktopTools ? await runCoverAccent(file) : null;
+    let palette = accent ? buildAccentPalette(accent) : desktopTools ? await runMatugen(file) : null;
+    if (!palette) {
+      const builtin = builtinAccent(file);
+      if (builtin) palette = buildAccentPalette(builtin, 'builtin');
+    }
     if (!palette) return null;
     memory.set(url, palette);
     if (memory.size > MEMORY_LIMIT) {

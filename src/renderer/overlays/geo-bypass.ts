@@ -50,6 +50,8 @@ export function getGeoBypassOverlayHTML(): string {
           <option value="secure">${t('net.doh_secure')}</option>
           <option value="off">${t('net.doh_off')}</option>
         </select>
+        <div id="sc-net-doh-server" class="sc-overlay-subgroup">
+        <span class="sc-overlay-label">${t('net.doh_server')}</span>
         <select class="sc-overlay-select" id="sc-net-doh-provider">
           <option value="cloudflare">Cloudflare</option>
           <option value="google">Google</option>
@@ -58,6 +60,7 @@ export function getGeoBypassOverlayHTML(): string {
           <option value="custom">${t('net.doh_custom')}</option>
         </select>
         <input type="text" class="sc-overlay-input" id="sc-net-doh-custom" placeholder="https://dns.example/dns-query" hidden>
+        </div>
         <div class="sc-overlay-hint">${t('net.doh_hint')}</div>
       </div>
 
@@ -159,7 +162,10 @@ export function getGeoBypassOverlayScript(): string {
         dohProvider.value = net.dohProvider || 'cloudflare';
         dohCustom.value = net.dohCustom || '';
         dohCustom.hidden = dohProvider.value !== 'custom';
+        paintDohServer();
       });
+      // The server only matters while DNS over HTTPS is on.
+      function paintDohServer() { panel.querySelector('#sc-net-doh-server').hidden = dohMode.value === 'off'; }
 
       function saveNetwork(key, value, reload) {
         return api.storeSet('network.' + key, value).then(function() { return api.networkApply(); }).then(function() {
@@ -171,7 +177,7 @@ export function getGeoBypassOverlayScript(): string {
       antiDpi.addEventListener('change', function() { saveNetwork('antiDpi', antiDpi.checked, true); });
       method.addEventListener('change', function() { saveNetwork('antiDpiMethod', method.value, false); });
       scope.addEventListener('change', function() { saveNetwork('antiDpiScope', scope.value, antiDpi.checked); });
-      dohMode.addEventListener('change', function() { saveNetwork('dohMode', dohMode.value, false); });
+      dohMode.addEventListener('change', function() { paintDohServer(); saveNetwork('dohMode', dohMode.value, false); });
       dohProvider.addEventListener('change', function() {
         dohCustom.hidden = dohProvider.value !== 'custom';
         if (dohProvider.value !== 'custom' || dohCustom.value.trim()) saveNetwork('dohProvider', dohProvider.value, false);

@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '../shared/constants';
 import { installAudioHook } from './audio-hook';
 import { installFingerprintAlignment } from './fingerprint';
 import { installApiTap } from './api-tap';
+import { installMediaDevicesStub } from './media-devices';
 
 // Install the audio graph hook in the page's main world before SoundCloud
 // scripts run. Must happen from preload — page code may create its
@@ -27,6 +28,13 @@ try {
   contextBridge.executeInMainWorld({ func: installApiTap });
 } catch (e) {
   console.warn('[SixteenCloud] api tap injection failed:', e);
+}
+
+// No camera/microphone use: keep the page from starting the capture service.
+try {
+  contextBridge.executeInMainWorld({ func: installMediaDevicesStub });
+} catch (e) {
+  console.warn('[SixteenCloud] media devices stub injection failed:', e);
 }
 
 type Unsubscribe = () => void;

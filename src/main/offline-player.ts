@@ -16,7 +16,7 @@ const SCHEME = 'sixteencloud-offline';
 const ORIGIN = `${SCHEME}://library`;
 const PAGE = `${ORIGIN}/index.html`;
 const PARTITION = 'sixteencloud-offline-player';
-const STRINGS = ['offline.title', 'offline.no_cached', 'offline.previous', 'offline.next', 'offline.play_error', 'offline.play_prompt',
+const STRINGS = ['offline.title', 'offline.no_cached', 'offline.empty_hint', 'offline.previous', 'offline.next', 'offline.play_error', 'offline.play_prompt',
   'offline.search', 'offline.no_results', 'offline.pin', 'offline.unpin', 'offline.pinned', 'offline.network_unavailable',
   'offline.reconnect', 'offline.reconnecting', 'offline.reconnect_failed', 'offline.enable_antidpi'] as const;
 let player: BrowserWindow | null = null;

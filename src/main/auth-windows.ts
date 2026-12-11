@@ -39,7 +39,7 @@ export function trackAuthWindow(wc: WebContents, authWin: BrowserWindow | null, 
 function showAuthRejectedHint(main: BrowserWindow, authWin: BrowserWindow | null): void {
   if (main.isDestroyed()) return;
   const openTokenPanel = () => main.webContents.executeJavaScript(
-    `(function(){var i=document.querySelector('[data-target="auth-token"]'); if(i) i.click(); else if(window.__scOpenOverlay) window.__scOpenOverlay();})();`
+    `(function(){if(window.__scOpenSection){window.__scOpenSection('auth-token');return;}var i=document.querySelector('[data-target="auth-token"]'); if(i) i.click(); else if(window.__scOpenOverlay) window.__scOpenOverlay();})();`
   ).catch(() => {});
   dialog.showMessageBox(main, {
     type: 'warning',
