@@ -406,6 +406,17 @@ button {
   gap: 16px;
 }
 
+.hero-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hero-buttons .button--ghost svg {
+  width: 18px;
+  height: 18px;
+}
+
 .hero-source {
   font-size: 13.5px;
   color: var(--muted);
@@ -1157,6 +1168,7 @@ button {
 
   .hero-actions {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     gap: 22px;
   }
@@ -1350,11 +1362,13 @@ button {
   }
 
   .hero-actions {
-    margin-top: 28px;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
   }
 
-  .hero-actions .button {
-    flex: 1 1 auto;
+  .hero-buttons .button {
+    padding-inline: 14px;
   }
 
   .section {

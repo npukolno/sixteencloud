@@ -1,0 +1,78 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-package.yml
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: Linux
+            targets: --linux AppImage deb pacman
+          - os: macos-15-intel
+            platform: macOS
+            targets: --mac zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools libasound2 libgtk-3-0 libnss3 xvfb
+      - run: npm ci
+      - run: npm test
+      - run: npm exec -- electron-builder ${{ matrix.targets }} --x64 --publish never
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/smoke-packaged.mjs release/linux-unpacked/sixteencloud
+      - if: runner.os == 'macOS'
+        run: node scripts/smoke-packaged.mjs release/mac/SixteenCloud.app/Contents/MacOS/SixteenCloud
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SixteenCloud-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            release/SixteenCloud.Setup.*.AppImage
+            release/SixteenCloud.Setup.*.deb
+            release/SixteenCloud.Setup.*.pacman
+            release/SixteenCloud.Setup.*.zip
+            release/SixteenCloud.Setup.*.zip.blockmap
+            release/latest-*.yml
+
+  publish:
+    needs: [windows, unix]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: SixteenCloud-*
+          path: assets-to-publish
+          merge-multiple: true
+      - name: Publish verified installers and update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          test "$GITHUB_REF_NAME" = "v$version"
+          base="assets-to-publish/SixteenCloud.Setup.$version"
+          files=("$base.exe" "$base.exe.blockmap" "$base.AppImage" "$base.deb" "$base.pacman" "$base.zip" "$base.zip.blockmap"
+            assets-to-publish/latest.yml assets-to-publish/latest-linux.yml assets-to-publish/latest-mac.yml)
+          for file in "${files[@]}"; do test -s "$file"; done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag --title "SixteenCloud $version" "${files[@]}"
