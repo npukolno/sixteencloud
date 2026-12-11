@@ -109,12 +109,12 @@ function installNavigationGuards(win: BrowserWindow): void {
 function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void, onLoaded?: () => void): () => boolean {
   let loadFailureCount = 0;
   let waitingForReconnect = false;
-  // Chromium commits its error page under the failed URL and then fires
-  // did-finish-load for it; that is not SoundCloud coming back.
+  // Keep an error page marked as failed until a new document commits.
+  // Electron also emits did-finish-load for Chromium's error pages.
   let currentLoadFailed = false;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  win.webContents.on('did-start-navigation', (details) => {
-    if (details.isMainFrame && !details.isSameDocument) currentLoadFailed = false;
+  win.webContents.on('did-navigate', (_event, url) => {
+    if (isTrustedSoundCloudUrl(url)) currentLoadFailed = false;
   });
   win.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedURL, isMainFrame) => {
     // Aborted requests (user navigated away) and subframe errors are normal.

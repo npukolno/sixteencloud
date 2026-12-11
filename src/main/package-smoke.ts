@@ -35,9 +35,15 @@ async function verifyPlaybackAndSettings(): Promise<void> {
 
   const localSession = session.defaultSession;
   let connected = false;
-  localSession.protocol.handle('https', () => connected ? new Response('<main>SoundCloud test fixture</main>', {
-    headers: { 'Content-Type': 'text/html' },
-  }) : Response.error());
+  let failedRequests = 0;
+  localSession.protocol.handle('https', async () => {
+    if (connected) return new Response('<main>SoundCloud test fixture</main>', {
+      headers: { 'Content-Type': 'text/html' },
+    });
+    // Keep the last retry in flight while the startup reveal timer fires.
+    if (++failedRequests === 3) await delay(1000);
+    return Response.error();
+  });
   const main = createMainWindow({ splash: null, injectPage: () => {}, onUnavailable: () => { openOffline(true); } });
   setupPlayback(main);
   setupHistoryIPC(main);
