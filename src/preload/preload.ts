@@ -138,6 +138,11 @@ const api = {
   settingsImport: (): Promise<{ canceled: boolean; applied?: number; skipped?: number; error?: string }> =>
     ipcRenderer.invoke(IPC_CHANNELS.SETTINGS_IMPORT),
 
+  // Custom background picture (native open dialog; the file lives in userData)
+  themeBgGet: (): Promise<string | null> => ipcRenderer.invoke(IPC_CHANNELS.THEME_BG_GET),
+  themeBgPick: (): Promise<{ canceled: boolean; url?: string; error?: string }> => ipcRenderer.invoke(IPC_CHANNELS.THEME_BG_PICK),
+  themeBgClear: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.THEME_BG_CLEAR),
+
   // Window controls
   windowMinimize: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_MINIMIZE),
   windowMaximize: (): void => ipcRenderer.send(IPC_CHANNELS.WINDOW_MAXIMIZE),

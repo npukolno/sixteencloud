@@ -1,4 +1,5 @@
 import { t, getScriptTranslations } from '../../shared/i18n';
+import { BG_BLUR_RANGE, BG_DIM_RANGE } from '../../shared/theme-background';
 
 export function getThemesOverlayHTML(): string {
   return `
@@ -18,6 +19,35 @@ export function getThemesOverlayHTML(): string {
         <div style="display:flex;gap:8px;margin-top:8px;">
           <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-theme-import" style="flex:1;">${t('themes.import')}</button>
           <input type="file" id="sc-theme-import-file" accept=".json" style="display:none;">
+        </div>
+      </div>
+
+      <div class="sc-overlay-group" style="margin-top:20px;">
+        <span class="sc-overlay-label">${t('themes.bg_title')}</span>
+        <div class="sc-overlay-hint">${t('themes.bg_hint')}</div>
+        <div class="sc-bg-row">
+          <div class="sc-bg-thumb" id="sc-bg-thumb" aria-hidden="true">
+            <div class="sc-bg-thumb-img"></div>
+            <div class="sc-bg-thumb-dim"></div>
+            <span class="sc-bg-thumb-empty">${t('themes.bg_none')}</span>
+          </div>
+          <div class="sc-bg-side">
+            <div class="sc-bg-actions">
+              <button class="sc-overlay-btn sc-overlay-btn-primary" id="sc-bg-pick">${t('themes.bg_pick')}</button>
+              <button class="sc-overlay-btn sc-overlay-btn-secondary" id="sc-bg-clear" disabled>${t('themes.bg_clear')}</button>
+            </div>
+            <label class="sc-bg-slider">
+              <span>${t('themes.bg_dim')}</span>
+              <input type="range" id="sc-bg-dim" min="${BG_DIM_RANGE.min}" max="${BG_DIM_RANGE.max}" step="1" value="${BG_DIM_RANGE.default}" disabled>
+              <output id="sc-bg-dim-val">${BG_DIM_RANGE.default}%</output>
+            </label>
+            <label class="sc-bg-slider">
+              <span>${t('themes.bg_blur')}</span>
+              <input type="range" id="sc-bg-blur" min="${BG_BLUR_RANGE.min}" max="${BG_BLUR_RANGE.max}" step="1" value="${BG_BLUR_RANGE.default}" disabled>
+              <output id="sc-bg-blur-val">${BG_BLUR_RANGE.default}px</output>
+            </label>
+            <div class="sc-overlay-hint sc-bg-status" id="sc-bg-status" role="status"></div>
+          </div>
         </div>
       </div>
 
@@ -79,6 +109,8 @@ export function getThemesOverlayScript(): string {
   const _tr = JSON.stringify(getScriptTranslations([
     'themes.export', 'themes.delete', 'themes.delete_confirm', 'themes.saved',
     'themes.imported', 'themes.import', 'themes.import_error', 'themes.name_required', 'themes.drop_here',
+    'themes.bg_pick', 'themes.bg_change', 'themes.bg_clear_confirm', 'themes.bg_too_large', 'themes.bg_unsupported',
+    'themes.bg_failed',
   ]));
   return `
     (function() {
@@ -726,6 +758,89 @@ export function getThemesOverlayScript(): string {
           })(file, fi);
         }
       });
+
+      // Custom background picture: a fixed layer behind the page, shown with
+      // any theme. The file lives in userData; main hands it over as a data:
+      // URL, which becomes a blob: URL so styles never carry megabytes of text.
+      var bgThumb = panel.querySelector('#sc-bg-thumb');
+      var bgPick = panel.querySelector('#sc-bg-pick');
+      var bgClear = panel.querySelector('#sc-bg-clear');
+      var bgStatus = panel.querySelector('#sc-bg-status');
+      var bgDim = panel.querySelector('#sc-bg-dim');
+      var bgBlur = panel.querySelector('#sc-bg-blur');
+      var bgDimVal = panel.querySelector('#sc-bg-dim-val');
+      var bgBlurVal = panel.querySelector('#sc-bg-blur-val');
+      var bgUrl = null;
+
+      function blobUrlFromData(dataUrl) {
+        var comma = dataUrl.indexOf(',');
+        var bin = atob(dataUrl.slice(comma + 1));
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return URL.createObjectURL(new Blob([bytes], { type: dataUrl.slice(5, dataUrl.indexOf(';')) }));
+      }
+
+      function setBgUrl(dataUrl) {
+        if (bgUrl) URL.revokeObjectURL(bgUrl);
+        bgUrl = null;
+        try { if (dataUrl) bgUrl = blobUrlFromData(dataUrl); } catch (e) { bgStatus.textContent = _t('themes.bg_failed'); }
+        renderBackground();
+      }
+
+      function renderBackground() {
+        var root = document.documentElement;
+        root.style.setProperty('--sc-bg-dim', String(Number(bgDim.value) / 100));
+        root.style.setProperty('--sc-bg-blur', bgBlur.value + 'px');
+        bgDimVal.textContent = bgDim.value + '%';
+        bgBlurVal.textContent = bgBlur.value + 'px';
+        var image = bgUrl ? 'url("' + bgUrl + '")' : '';
+        bgThumb.querySelector('.sc-bg-thumb-img').style.backgroundImage = image;
+        bgThumb.classList.toggle('has-image', !!bgUrl);
+        root.classList.toggle('sc-has-bg', !!bgUrl);
+        var layer = document.getElementById('sc-custom-bg');
+        if (bgUrl) {
+          if (!layer) {
+            layer = document.createElement('div');
+            layer.id = 'sc-custom-bg';
+            layer.setAttribute('aria-hidden', 'true');
+            layer.innerHTML = '<div class="sc-custom-bg-img"></div><div class="sc-custom-bg-dim"></div>';
+          }
+          if (!layer.isConnected) document.body.insertBefore(layer, document.body.firstChild);
+          layer.firstChild.style.backgroundImage = image;
+        } else if (layer) {
+          layer.remove();
+        }
+        bgClear.disabled = bgDim.disabled = bgBlur.disabled = !bgUrl;
+        bgPick.textContent = bgUrl ? _t('themes.bg_change') : _t('themes.bg_pick');
+      }
+
+      bgPick.addEventListener('click', function() {
+        bgPick.disabled = true;
+        bgStatus.textContent = '';
+        api.themeBgPick().then(function(res) {
+          if (res && res.url) setBgUrl(res.url);
+          else if (res && res.error) bgStatus.textContent = _t('themes.bg_' + res.error);
+        }).catch(function() {
+          bgStatus.textContent = _t('themes.bg_failed');
+        }).then(function() { bgPick.disabled = false; });
+      });
+
+      bgClear.addEventListener('click', function() {
+        window.__scConfirm(bgClear, _t('themes.bg_clear_confirm'), function() {
+          api.themeBgClear().then(function() { setBgUrl(null); });
+        });
+      });
+
+      [[bgDim, 'themes.bgDim'], [bgBlur, 'themes.bgBlur']].forEach(function(pair) {
+        pair[0].addEventListener('input', renderBackground);
+        pair[0].addEventListener('change', function() { api.storeSet(pair[1], Number(pair[0].value)); });
+      });
+
+      Promise.all([api.storeGet('themes.bgDim'), api.storeGet('themes.bgBlur'), api.themeBgGet()]).then(function(r) {
+        if (typeof r[0] === 'number') bgDim.value = String(r[0]);
+        if (typeof r[1] === 'number') bgBlur.value = String(r[1]);
+        setBgUrl(r[2]);
+      }).catch(function() {});
 
       // Load saved custom themes then render
       api.storeGet('themes.custom').then(function(data) {

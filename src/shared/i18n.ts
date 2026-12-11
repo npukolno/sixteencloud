@@ -500,6 +500,18 @@ const en: Record<string, string> = {
   'themes.import_error': 'Invalid theme file',
   'themes.name_required': 'Please enter a theme name',
   'themes.drop_here': 'Drop .json theme file here',
+  'themes.bg_title': 'Custom background',
+  'themes.bg_hint': 'A picture behind the interface, works with any theme',
+  'themes.bg_pick': 'Choose picture…',
+  'themes.bg_change': 'Change picture…',
+  'themes.bg_clear': 'Remove',
+  'themes.bg_clear_confirm': 'Remove the background picture?',
+  'themes.bg_none': 'No background',
+  'themes.bg_dim': 'Dim',
+  'themes.bg_blur': 'Blur',
+  'themes.bg_too_large': 'The file is larger than 20 MB',
+  'themes.bg_unsupported': 'Use a JPG, PNG, WebP or GIF picture',
+  'themes.bg_failed': 'Could not load the picture',
 
   // Crossfade
 
@@ -1135,6 +1147,18 @@ const ru: Record<string, string> = {
   'themes.import_error': 'Некорректный файл темы',
   'themes.name_required': 'Введите название темы',
   'themes.drop_here': 'Перетащите .json файл темы сюда',
+  'themes.bg_title': 'Свой фон',
+  'themes.bg_hint': 'Картинка под интерфейсом, работает с любой темой',
+  'themes.bg_pick': 'Выбрать картинку…',
+  'themes.bg_change': 'Сменить картинку…',
+  'themes.bg_clear': 'Убрать',
+  'themes.bg_clear_confirm': 'Убрать фоновую картинку?',
+  'themes.bg_none': 'Нет фона',
+  'themes.bg_dim': 'Затемнение',
+  'themes.bg_blur': 'Размытие',
+  'themes.bg_too_large': 'Файл больше 20 МБ',
+  'themes.bg_unsupported': 'Нужна картинка JPG, PNG, WebP или GIF',
+  'themes.bg_failed': 'Не удалось загрузить картинку',
 
   // Crossfade
 
