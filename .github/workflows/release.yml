@@ -60,6 +60,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: SixteenCloud-*
@@ -75,4 +77,7 @@ jobs:
           files=("$base.exe" "$base.exe.blockmap" "$base.AppImage" "$base.deb" "$base.pacman" "$base.zip" "$base.zip.blockmap"
             assets-to-publish/latest.yml assets-to-publish/latest-linux.yml assets-to-publish/latest-mac.yml)
           for file in "${files[@]}"; do test -s "$file"; done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-from-tag --title "SixteenCloud $version" "${files[@]}"
+          test "$(git cat-file -t "refs/tags/$GITHUB_REF_NAME")" = tag
+          notes="$RUNNER_TEMP/release-notes.md"
+          git for-each-ref --format='%(contents:subject)%0a%0a%(contents:body)' "refs/tags/$GITHUB_REF_NAME" > "$notes"
+          gh release create "$GITHUB_REF_NAME" --verify-tag --notes-file "$notes" --title "SixteenCloud $version" "${files[@]}"
