@@ -8,6 +8,7 @@
 // the renderer's store:set goes through, plus a shape check per key.
 
 import { READ_ONLY_STORE_KEYS, STORE_KEYS, isCustomThemeMap, validateStoreValue } from './validators';
+import { isBackgroundBlur, isBackgroundDim } from '../../shared/theme-background';
 
 export const PROFILE_KIND = 'sixteencloud-settings';
 export const PROFILE_VERSION = 1;
@@ -52,6 +53,8 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'lyrics.fontSize': num(8, 72),
   'themes.active': str(100),
   'themes.custom': isCustomThemeMap,
+  'themes.bgDim': isBackgroundDim,
+  'themes.bgBlur': isBackgroundBlur,
   'customCss.code': str(500_000),
   'equalizer': plainObject,
   'audioFx': audioFx,

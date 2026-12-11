@@ -3144,6 +3144,135 @@ button.sc-kbd:focus-visible {
 .sc-theme-preview .sc-tp-accent { right: 10px; top: 22px; width: 18px; height: 18px; border-radius: 50%; }
 .sc-theme-preview .sc-tp-bar { left: 0; right: 0; bottom: 0; height: 14px; border-radius: 0; }
 
+/* ===== Custom background: picker in the themes panel ===== */
+.sc-bg-row { display: flex; gap: 14px; align-items: flex-start; margin-top: 10px; }
+.sc-bg-thumb {
+  position: relative;
+  flex: 0 0 168px;
+  height: 105px;
+  border-radius: var(--sc-r-md);
+  border: 1px dashed var(--sc-border-strong);
+  background: var(--sc-surface);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.sc-bg-thumb.has-image { border-style: solid; border-color: var(--sc-border); }
+.sc-bg-thumb-img {
+  position: absolute;
+  inset: -12px;
+  background: center / cover no-repeat;
+  filter: blur(calc(var(--sc-bg-blur, 0px) / 6));
+}
+.sc-bg-thumb-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, var(--sc-bg-dim, 0)); }
+.sc-bg-thumb:not(.has-image) .sc-bg-thumb-img,
+.sc-bg-thumb:not(.has-image) .sc-bg-thumb-dim,
+.sc-bg-thumb.has-image .sc-bg-thumb-empty { display: none; }
+.sc-bg-thumb-empty { font-size: var(--sc-fs-12); color: var(--sc-text-subtle); }
+.sc-bg-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.sc-bg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-bg-actions .sc-overlay-btn { flex: 1 1 auto; }
+.sc-bg-actions + .sc-confirm { margin: 0; }
+.sc-bg-slider { display: grid; grid-template-columns: 92px 1fr 44px; align-items: center; gap: 10px; font-size: var(--sc-fs-12); color: var(--sc-text-muted); }
+.sc-bg-slider output { text-align: right; font-variant-numeric: tabular-nums; }
+.sc-bg-slider:has(input:disabled) { opacity: .5; }
+.sc-bg-status:empty { display: none; }
+.sc-bg-status { color: var(--sc-danger) !important; margin: 0; }
+
+/* ===== Custom background: the layer behind the SoundCloud page ===== */
+#sc-custom-bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+#sc-custom-bg .sc-custom-bg-img {
+  position: absolute;
+  inset: calc(var(--sc-bg-blur, 0px) * -2);
+  background: center / cover no-repeat;
+  filter: blur(var(--sc-bg-blur, 0px));
+}
+#sc-custom-bg .sc-custom-bg-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, var(--sc-bg-dim, 0)); }
+body.theme-light #sc-custom-bg .sc-custom-bg-dim { background: rgba(255, 255, 255, var(--sc-bg-dim, 0)); }
+/* With a background picture the page's own fills (SoundCloud's and a theme's)
+   step aside; the header and player bar turn to frosted glass. Popups, menus
+   and inputs keep their fills. html.sc-has-bg outranks the theme selectors. */
+html.sc-has-bg,
+html.sc-has-bg body,
+html.sc-has-bg .l-container,
+html.sc-has-bg .l-fluid-fixed,
+html.sc-has-bg .l-main,
+html.sc-has-bg .l-sidebar-right,
+html.sc-has-bg .sidebarModule,
+html.sc-has-bg .stream,
+html.sc-has-bg .sound__body,
+html.sc-has-bg .sound__header,
+html.sc-has-bg .soundTitle,
+html.sc-has-bg .listenDetails,
+html.sc-has-bg .listenArtworkWrapper,
+html.sc-has-bg .listenContent,
+html.sc-has-bg .listenEngagement,
+html.sc-has-bg .listenEngagement__footer,
+html.sc-has-bg .fullHero,
+html.sc-has-bg .fullListenHero,
+html.sc-has-bg .profileHeaderBackground,
+html.sc-has-bg .userInfoBar,
+html.sc-has-bg .profileTabs,
+html.sc-has-bg .g-tabs,
+html.sc-has-bg .g-tabs-link,
+html.sc-has-bg .tabs,
+html.sc-has-bg .tabs__headingContainer,
+html.sc-has-bg .tabs__tabs,
+html.sc-has-bg .soundList,
+html.sc-has-bg .trackList,
+html.sc-has-bg .trackItem,
+html.sc-has-bg .soundBadge,
+html.sc-has-bg .soundBadgeList__item,
+html.sc-has-bg .userStreamItem,
+html.sc-has-bg .userStreamItem__content,
+html.sc-has-bg .commentsList,
+html.sc-has-bg .commentItem,
+html.sc-has-bg .commentForm,
+html.sc-has-bg .paging-eof,
+html.sc-has-bg .compactTrackList,
+html.sc-has-bg .compactTrackList__item,
+html.sc-has-bg .searchList,
+html.sc-has-bg .searchList__item,
+html.sc-has-bg .infoStats,
+html.sc-has-bg .infoStats__stat,
+html.sc-has-bg .grids,
+html.sc-has-bg .audibleRow,
+html.sc-has-bg .audibleTile,
+html.sc-has-bg .collection,
+html.sc-has-bg .systemPlaylistTrackList,
+html.sc-has-bg .mixedSelectionModule,
+html.sc-has-bg .selectionCard,
+html.sc-has-bg .trendingModule,
+html.sc-has-bg .chartTracks,
+html.sc-has-bg .truncatedUserDescription,
+html.sc-has-bg .truncatedAudioInfo,
+html.sc-has-bg .userNetwork,
+html.sc-has-bg .userNetworkList,
+html.sc-has-bg .relatedSounds,
+html.sc-has-bg .soundRelated,
+html.sc-has-bg .historicalPlays,
+html.sc-has-bg .listenLogin,
+html.sc-has-bg .sc-selection-list,
+html.sc-has-bg .sc-selection-list__inner,
+html.sc-has-bg .header__inner,
+html.sc-has-bg .playControls__inner,
+html.sc-has-bg .playbackSoundBadge,
+html.sc-has-bg .volume {
+  background-color: transparent !important;
+}
+html.sc-has-bg .header,
+html.sc-has-bg .l-top-bar,
+html.sc-has-bg .playControls {
+  background: rgba(12, 12, 14, .55) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: blur(18px) saturate(1.3);
+}
+html.sc-has-bg body.theme-light .header,
+html.sc-has-bg body.theme-light .l-top-bar,
+html.sc-has-bg body.theme-light .playControls { background: rgba(255, 255, 255, .62) !important; }
+html.sc-has-bg .playControls__bg { display: none !important; }
+
 /* A labelled control inside a group, after another control. */
 .sc-overlay-subgroup { margin-top: 14px; }
 

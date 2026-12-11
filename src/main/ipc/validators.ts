@@ -7,6 +7,7 @@ import { KEYBIND_ACTIONS, parseCombo } from '../../shared/keybinds';
 import { isAudioFxState } from '../../shared/audio-fx';
 import { isBookmarkList } from '../../shared/bookmarks';
 import { ANTI_DPI_SCOPES, DESYNC_METHODS, DOH_MODES, isDohProvider, isDohTemplate } from '../../shared/network';
+import { isBackgroundBlur, isBackgroundDim } from '../../shared/theme-background';
 
 export const STORE_KEYS: ReadonlySet<string> = new Set([
   'language', 'firstLaunch', 'geoBypass', 'geoBypass.enabled', 'geoBypass.proxyUrl', 'geoBypass.spoofCountry',
@@ -19,7 +20,7 @@ export const STORE_KEYS: ReadonlySet<string> = new Set([
   'downloader.history', 'settings', 'settings.startMinimized', 'settings.launchOnStartup', 'settings.accentColor',
   'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'player', 'player.skipPromoted', 'player.skipPreviews', 'player.notifications', 'player.scrobble', 'player.resume', 'player.speed', 'player.seekStep', 'player.reposts', 'searchHistory',
   'settings.autoUpdate', 'settings.keybinds', 'history', 'history.enabled', 'history.maxTracks', 'history.tracks', 'history.stats', 'lyrics',
-  'lyrics.fontSize', 'themes', 'themes.active', 'themes.custom', 'customCss', 'customCss.code', 'equalizer', 'audioFx', 'visualizer',
+  'lyrics.fontSize', 'themes', 'themes.active', 'themes.custom', 'themes.bgDim', 'themes.bgBlur', 'customCss', 'customCss.code', 'equalizer', 'audioFx', 'visualizer',
   'sidebar',
   'sidebar.bookmarks', 'offlineCache', 'offlineCache.enabled', 'offlineCache.autoCache', 'offlineCache.maxSizeMB',
   'offlineCache.tracks',
@@ -114,6 +115,8 @@ export function validateStoreValue(key: string, value: unknown): void {
   }
   if (key === 'themes.active' && (typeof value !== 'string' || !value || value.length > 100)) throw new Error('Invalid theme');
   if (key === 'themes.custom' && !isCustomThemeMap(value)) throw new Error('Invalid custom themes');
+  if (key === 'themes.bgDim' && !isBackgroundDim(value)) throw new Error('Invalid background dim');
+  if (key === 'themes.bgBlur' && !isBackgroundBlur(value)) throw new Error('Invalid background blur');
   if (key === 'customCss.code' && (typeof value !== 'string' || value.length > 500_000)) throw new Error('Invalid custom CSS');
   if (key === 'player.speed' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0.25 || value > 3)) {
     throw new Error('Invalid speed');

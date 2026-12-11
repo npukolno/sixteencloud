@@ -212,6 +212,8 @@ export const STORE_DEFAULTS = {
   themes: {
     active: 'default' as string,
     custom: {} as Record<string, any>,
+    bgDim: 45,
+    bgBlur: 0,
   },
   customCss: {
     code: '',
@@ -294,6 +296,9 @@ export const IPC_CHANNELS = {
   SETTINGS_RESET_SESSION: 'settings:reset-session',
   SETTINGS_EXPORT: 'settings:export',
   SETTINGS_IMPORT: 'settings:import',
+  THEME_BG_GET: 'theme-bg:get',
+  THEME_BG_PICK: 'theme-bg:pick',
+  THEME_BG_CLEAR: 'theme-bg:clear',
   TRACK_INFO: 'track:info',
   WINDOW_MINIMIZE: 'window:minimize',
   WINDOW_MAXIMIZE: 'window:maximize',
