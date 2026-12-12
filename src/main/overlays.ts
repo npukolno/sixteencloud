@@ -6,6 +6,7 @@ import { ipcMain, type BrowserWindow } from 'electron';
 import path from 'path';
 import fs from 'fs';
 import { setLanguage, t } from '../shared/i18n';
+import { WINTER_SEASON_END } from '../shared/winter-season';
 import { getStore } from './ipc';
 import { logInfo, logWarn } from './logger';
 import { runInPage } from './page';
@@ -48,7 +49,33 @@ let overlayCSS: string | undefined;
 function headerLogoCSS(): string {
   try {
     const svg = fs.readFileSync(path.join(__dirname, '../../assets/logo-mark.svg'), 'utf8');
-    const mark = (color: string) => `data:image/svg+xml;base64,${Buffer.from(svg.replace(/currentColor/g, color)).toString('base64')}`;
+    const svgUrl = (source: string) => `data:image/svg+xml;base64,${Buffer.from(source).toString('base64')}`;
+    const mark = (color: string) => svgUrl(svg.replace(/currentColor/g, color));
+    let winterCSS = '';
+    if (Date.now() < WINTER_SEASON_END) {
+      try {
+        const winterMark = (tone: 'light' | 'dark') => svgUrl(fs.readFileSync(
+          path.join(__dirname, '../../icons', `sixteencloud_logo_${tone}_winter.svg`), 'utf8',
+        ).replace('width="800" height="800" viewBox="0 0 800 800"', 'viewBox="-10 120 821 464"'));
+        winterCSS = `
+html.sc-winter-season { --sc-winter-logo: url("${winterMark('light')}"); }
+html.sc-winter-season body.theme-light { --sc-winter-logo: url("${winterMark('dark')}"); }
+html.sc-winter-season .header__logo::after {
+  height: 38px;
+  background-image: var(--sc-winter-logo);
+}
+html.sc-winter-season .sc-tb-brand > svg { display: none; }
+html.sc-winter-season .sc-tb-brand::before {
+  content: '';
+  flex: 0 0 24px;
+  height: 15px;
+  background: var(--sc-winter-logo) no-repeat left center / contain;
+}
+`;
+      } catch (err) {
+        logWarn('Could not read the winter logos for the header:', String(err));
+      }
+    }
     const url = mark('#fff');
     return `
 .header__logo { position: relative !important; }
@@ -69,6 +96,7 @@ function headerLogoCSS(): string {
 }
 /* SoundCloud's light look (light themes) has a white header. */
 body.theme-light .header__logo::after { background-image: url("${mark('#17181b')}"); }
+${winterCSS}
 `;
   } catch (err) {
     logWarn('Could not read the logo for the header:', String(err));

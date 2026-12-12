@@ -11,6 +11,7 @@ import { getSidebarOverlayScript } from '../dist/renderer/overlays/sidebar.js';
 import { getDownloaderOverlayScript } from '../dist/renderer/overlays/downloader.js';
 import { getTitlebarScript } from '../dist/renderer/overlays/titlebar.js';
 import { getImportOverlayScript } from '../dist/renderer/overlays/playlist-import.js';
+import { getWinterSnowScript } from '../dist/renderer/overlays/winter-snow.js';
 
 // Page scripts are template strings: an unescaped backslash or quote only
 // shows up as a SyntaxError inside the page. Parse every one of them here.
@@ -34,6 +35,65 @@ test('panel scripts touched by the UX work parse', () => {
   assertParses('sidebar', getSidebarOverlayScript());
   assertParses('downloader', getDownloaderOverlayScript());
   assertParses('titlebar', getTitlebarScript());
+});
+
+test('winter snow honors the toggle and expires during an open session', () => {
+  const deadline = new Date(2027, 0, 15).getTime();
+  const row = { hidden: true };
+  const toggle = { checked: false };
+  const layers = new Set();
+  const classes = new Set();
+  const timers = new Map();
+  const document = {
+    documentElement: { classList: { add: name => classes.add(name), remove: name => classes.delete(name) } },
+    getElementById: id => id === 'sc-set-winter-snow-row' ? row : toggle,
+    addEventListener() {},
+    removeEventListener() {},
+    createElement() {
+      return {
+        get isConnected() { return layers.has(this); },
+        style: { setProperty() {} },
+        setAttribute() {},
+        appendChild() {},
+        remove() { layers.delete(this); },
+      };
+    },
+    body: { appendChild: layer => layers.add(layer) },
+  };
+  let now = new Date(2026, 11, 12).getTime();
+  let nextTimerId = 0;
+  const context = {
+    document,
+    Date: { now: () => now },
+    setTimeout(fn, ms) { timers.set(++nextTimerId, { fn, ms }); return nextTimerId; },
+    clearTimeout: id => timers.delete(id),
+  };
+  const script = getWinterSnowScript();
+  const setEnabled = runInNewContext(script, context);
+  setEnabled(false);
+  assert.equal(row.hidden, false);
+  assert.equal(layers.size, 0);
+  assert.ok(classes.has('sc-winter-season'));
+  setEnabled(true);
+  assert.equal(toggle.checked, true);
+  assert.equal(layers.size, 1);
+  setEnabled(false);
+  assert.equal(layers.size, 0);
+  setEnabled(true);
+  for (const [id, timer] of timers) {
+    assert.ok(timer.ms > 0 && timer.ms <= 2147483647);
+    now += timer.ms;
+    timers.delete(id);
+    timer.fn();
+  }
+  assert.equal(now, deadline);
+  assert.equal(layers.size, 0);
+  assert.equal(row.hidden, true);
+  assert.ok(!classes.has('sc-winter-season'));
+  setEnabled(true);
+  assert.equal(layers.size, 0);
+  assert.equal(runInNewContext(script, context), undefined);
+  assert.equal(timers.size, 0);
 });
 
 test('the shared playback snapshot picks up a player mounted after injection', () => {

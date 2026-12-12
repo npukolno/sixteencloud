@@ -2,6 +2,7 @@ import { BrowserWindow, session, shell } from 'electron';
 import path from 'path';
 import { CHROME_UA, SOUNDCLOUD_URL, WINDOW_CONFIG } from '../shared/constants';
 import { UA_SUMMARY } from '../shared/user-agent';
+import { WINTER_SEASON_END } from '../shared/winter-season';
 import { isSafeExternalUrl, isTrustedOAuthUrl, isTrustedSoundCloudUrl, mainWindowNavigateDecision, mainWindowOpenDecision } from '../shared/security';
 import { getStore } from './ipc';
 import { AUTH_PRELOAD, trackAuthWindow } from './auth-windows';
@@ -26,7 +27,8 @@ export function createSplash(): BrowserWindow {
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
   splash.webContents.setUserAgent(CHROME_UA);
-  splash.loadFile(splashPath).catch((e: any) => logWarn('Splash load error:', e?.message));
+  const hash = Date.now() < WINTER_SEASON_END ? 'winter-logo' : undefined;
+  splash.loadFile(splashPath, { hash }).catch((e: any) => logWarn('Splash load error:', e?.message));
   return splash;
 }
 

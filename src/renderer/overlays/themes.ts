@@ -136,6 +136,79 @@ export function getThemesOverlayScript(): string {
         return candidate;
       }
 
+      function trackCSS(embedded) {
+        var scope = embedded ? 'html' : 'body:has(section[aria-label="Track header"])';
+        return [
+          scope + ',' + scope + ' :is(.mui-theme-dark,.mui-theme-light,[data-mui-color-scheme]){',
+          '  --mui-palette-background-default:var(--sc-track-page-bg,var(--sc-bg)) !important;',
+          '  --mui-palette-background-paper:var(--sc-surface) !important;',
+          '  --mui-palette-background-tonal:var(--sc-surface) !important;',
+          '  --mui-palette-background-dark:var(--sc-surface) !important;',
+          '  --mui-palette-background-low:var(--sc-surface) !important;',
+          '  --mui-palette-background-mid:color-mix(in srgb,var(--sc-surface),var(--sc-text) 6%) !important;',
+          '  --mui-palette-background-high:color-mix(in srgb,var(--sc-surface),var(--sc-text) 14%) !important;',
+          '  --mui-palette-surface-main:var(--sc-bg) !important;',
+          '  --mui-palette-surface-tonal:var(--sc-surface) !important;',
+          '  --mui-palette-surface-dark:var(--sc-surface) !important;',
+          '  --mui-palette-text-primary:var(--sc-text) !important;',
+          '  --mui-palette-text-secondary:var(--sc-text-muted) !important;',
+          '  --mui-palette-divider:var(--sc-border) !important;',
+          '}',
+          '#content:has(section[aria-label="Track header"]){background-color:var(--sc-bg) !important;}',
+          'section[aria-label="Track header"]{',
+          '  background-color:var(--sc-surface) !important;',
+          '  --mui-palette-contrast-contrastText:var(--sc-text) !important;',
+          '  --mui-palette-contrast-dark:color-mix(in srgb,var(--sc-text) 25%,transparent) !important;',
+          '}',
+        ].join('');
+      }
+
+      // SoundCloud reuses the same-origin Crossfade frame across SPA routes.
+      // Its MUI providers reset the palette, and parent styles cannot reach it.
+      var pageFrame = 'iframe.webiIframe,iframe#__WEBI_IFRAME_PRELOADED__';
+      function syncFrameTheme(frame) {
+        var doc = frame.contentDocument;
+        if (!doc || !doc.head) return;
+        var style = doc.getElementById('sc-frame-theme');
+        if (activeTheme === 'default' || activeTheme === 'light') {
+          if (style) style.remove();
+          return;
+        }
+        var root = document.documentElement;
+        var palette = getComputedStyle(root);
+        var vars = ['bg','surface','text','text-muted','border'].map(function(key) {
+          var prop = '--sc-' + key;
+          return prop + ':' + palette.getPropertyValue(prop) + ';';
+        }).join('');
+        // MUI uses space-separated RGB channels for translucent fills.
+        function channels(key) {
+          var hex = normalizeColor(palette.getPropertyValue(key).trim(), '#000000');
+          return hex.slice(1, 7).match(/../g).map(function(pair) { return parseInt(pair, 16); }).join(' ');
+        }
+        var wallpaper = root.classList.contains('sc-has-bg');
+        var bg = wallpaper ? 'transparent' : 'var(--sc-bg)';
+        if (!style) {
+          style = doc.createElement('style');
+          style.id = 'sc-frame-theme';
+          doc.head.appendChild(style);
+        }
+        style.textContent = ':root{' + vars + '--sc-track-page-bg:' + bg + ';}' +
+          'html,body{background-color:var(--sc-track-page-bg) !important;color:var(--sc-text) !important;}' +
+          'html,html :is(.mui-theme-dark,.mui-theme-light,[data-mui-color-scheme]){' +
+          '--mui-palette-background-defaultChannel:' + channels('--sc-bg') + ' !important;' +
+          '--mui-palette-background-paperChannel:' + channels('--sc-surface') + ' !important;' +
+          '--mui-palette-background-darkChannel:' + channels('--sc-surface') + ' !important;}' +
+          trackCSS(true) +
+          (wallpaper ? 'html #content:has(section[aria-label="Track header"]),html section[aria-label="Track header"]{background-color:transparent !important;}' : '');
+      }
+
+      function syncPageFrames() {
+        document.querySelectorAll(pageFrame).forEach(syncFrameTheme);
+      }
+      document.addEventListener('load', function(event) {
+        if (event.target.matches && event.target.matches(pageFrame)) syncFrameTheme(event.target);
+      }, true);
+
       // Generate full CSS from the theme's surface palette. The accent is
       // deliberately NOT emitted here: settings.accentColor owns --sc-accent
       // app-wide, so themes and the accent picker never fight each other.
@@ -214,6 +287,8 @@ export function getThemesOverlayScript(): string {
           '.sc-selection-list,.sc-selection-list__inner{',
           '  background-color:'+bg+' !important;',
           '}',
+          trackCSS(false),
+          '.fullListenHero .backgroundGradient{display:none !important;}',
           '.l-top-bar,.header,.l-fixed-top-bar{',
           '  background-color:'+surface+' !important;',
           '  background:'+surface+' !important;',
@@ -523,6 +598,7 @@ export function getThemesOverlayScript(): string {
           setSoundCloudMode(null);
         }
 
+        syncPageFrames();
         api.storeSet('themes.active', id);
         renderGrids();
       }
@@ -797,6 +873,7 @@ export function getThemesOverlayScript(): string {
         bgThumb.querySelector('.sc-bg-thumb-img').style.backgroundImage = image;
         bgThumb.classList.toggle('has-image', !!bgUrl);
         root.classList.toggle('sc-has-bg', !!bgUrl);
+        syncPageFrames();
         var layer = document.getElementById('sc-custom-bg');
         if (bgUrl) {
           if (!layer) {

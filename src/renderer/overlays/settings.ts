@@ -1,6 +1,7 @@
 import { app } from 'electron';
 import { t, getScriptTranslations } from '../../shared/i18n';
 import { defaultKeybinds } from '../../shared/keybinds';
+import { getWinterSnowHTML, getWinterSnowScript } from './winter-snow';
 
 export function getSettingsOverlayHTML(): string {
   return `
@@ -146,6 +147,7 @@ export function getSettingsOverlayHTML(): string {
           <span class="sc-overlay-switch-slider"></span>
         </label>
       </div>
+      ${getWinterSnowHTML()}
       </section>
 
       <section class="sc-set-section" id="sc-set-sec-shortcuts" aria-labelledby="sc-set-h-shortcuts">
@@ -307,6 +309,8 @@ export function getSettingsOverlayScript(): string {
       const autoUpdate = panel.querySelector('#sc-set-autoupdate');
       const batterySaver = panel.querySelector('#sc-set-battery-saver');
       const ambient = panel.querySelector('#sc-set-ambient');
+      const winterSnow = panel.querySelector('#sc-set-winter-snow');
+      const setWinterSnow = ${getWinterSnowScript()};
       const checkUpdateBtn = panel.querySelector('#sc-set-check-update');
       const updateStatus = panel.querySelector('#sc-set-update-status');
 
@@ -401,6 +405,7 @@ export function getSettingsOverlayScript(): string {
         autoUpdate.checked = s.autoUpdate !== false;
         batterySaver.checked = s.batterySaver !== false;
         ambient.checked = s.ambient !== false;
+        setWinterSnow?.(s.winterSnow !== false);
       });
 
       dynAccent.addEventListener('change', function() {
@@ -561,6 +566,20 @@ export function getSettingsOverlayScript(): string {
       ambient.addEventListener('change', function() {
         api.storeSet('settings.ambient', ambient.checked);
         if (window.__scAmbient) window.__scAmbient.set(ambient.checked);
+      });
+
+      if (setWinterSnow) winterSnow.addEventListener('change', async function() {
+        const checked = winterSnow.checked;
+        winterSnow.disabled = true;
+        setWinterSnow(checked);
+        try {
+          await api.storeSet('settings.winterSnow', checked);
+        } catch {
+          setWinterSnow(!checked);
+          window.__scToast?.(_t('settings.storage_failed'), { kind: 'error' });
+        } finally {
+          winterSnow.disabled = false;
+        }
       });
 
       var downloadBtn = panel.querySelector('#sc-set-download-update');
@@ -759,6 +778,7 @@ export function getSettingsOverlayScript(): string {
         window.__scConfirm(resetAll, _t('settings.reset_confirm'), function() {
           api.storeSet('settings', { startMinimized: false, launchOnStartup: false, accentColor: '#ff5500', autoUpdate: true, keybinds: {} }).then(function() {
             minimized.checked = false; startup.checked = false;
+            setWinterSnow?.(true);
             _hsv = _hexToHsv('#ff5500') || { h: 16, s: 1, v: 1 };
             _renderAccent();
           });

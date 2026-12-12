@@ -19,7 +19,7 @@ export const STORE_KEYS: ReadonlySet<string> = new Set([
   'adblocker.remoteDomains', 'adblocker.lastUpdated', 'downloader', 'downloader.outputDir', 'downloader.quality',
   'downloader.history', 'settings', 'settings.startMinimized', 'settings.launchOnStartup', 'settings.accentColor',
   'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'player', 'player.skipPromoted', 'player.skipPreviews', 'player.notifications', 'player.scrobble', 'player.resume', 'player.speed', 'player.seekStep', 'player.reposts', 'searchHistory',
-  'settings.autoUpdate', 'settings.keybinds', 'history', 'history.enabled', 'history.maxTracks', 'history.tracks', 'history.stats', 'lyrics',
+  'settings.autoUpdate', 'settings.keybinds', 'settings.winterSnow', 'history', 'history.enabled', 'history.maxTracks', 'history.tracks', 'history.stats', 'lyrics',
   'lyrics.fontSize', 'themes', 'themes.active', 'themes.custom', 'themes.bgDim', 'themes.bgBlur', 'customCss', 'customCss.code', 'equalizer', 'audioFx', 'visualizer',
   'sidebar',
   'sidebar.bookmarks', 'offlineCache', 'offlineCache.enabled', 'offlineCache.autoCache', 'offlineCache.maxSizeMB',
@@ -32,7 +32,7 @@ export const READ_ONLY_STORE_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
-  'firstLaunch', 'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'settings.startMinimized',
+  'firstLaunch', 'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'settings.winterSnow', 'settings.startMinimized',
   'settings.launchOnStartup', 'settings.autoUpdate', 'player.skipPromoted', 'player.skipPreviews',
   'player.notifications', 'player.scrobble', 'player.resume', 'geoBypass.enabled', 'adblocker.enabled',
   'discordRp.enabled', 'discordRp.showArtist', 'discordRp.showTime', 'discordRp.displayWhenPaused',

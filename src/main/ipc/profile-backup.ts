@@ -38,6 +38,7 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'settings.dynamicAccent': bool,
   'settings.batterySaver': bool,
   'settings.ambient': bool,
+  'settings.winterSnow': bool,
   'settings.autoUpdate': bool,
   'settings.startMinimized': bool,
   'settings.launchOnStartup': bool,

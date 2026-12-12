@@ -1,6 +1,7 @@
 import { app, BrowserWindow, globalShortcut } from 'electron';
 import { setupIPC, getStore, initStore, flushHistory } from './ipc';
 import { createTray, destroyTray, setMiniPlayerToggle } from './tray';
+import { setupSeasonalIcon } from './seasonal-icon';
 import { checkForUpdates, setupUpdaterIPC } from './updater';
 import { setupDiscordRPC, destroyDiscordRPC } from './discord';
 import { setupOfflineCache } from './offline-cache';
@@ -145,7 +146,7 @@ app.whenReady().then(async () => {
   registerMediaKeys(win);
   setMiniPlayerToggle(toggleMiniPlayer);
   openOffline = setupOfflinePlayer(win);
-  createTray(win, () => openOffline());
+  setupSeasonalIcon(win, createTray(win, () => openOffline()));
   setupUpdaterIPC(win);
   if (getStore().get('settings.autoUpdate') !== false) checkForUpdates(win);
 

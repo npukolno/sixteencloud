@@ -2699,6 +2699,38 @@ html.sc-power-saver .sc-rail-search {
 .sc-toast-success .sc-toast-dot { background: var(--sc-success); }
 .sc-toast-error .sc-toast-dot { background: var(--sc-danger); }
 
+/* ===== Winter snowfall ===== */
+#sc-set-winter-snow-row[hidden] { display: none; }
+
+#sc-winter-snow {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#sc-winter-snow span {
+  position: absolute;
+  top: -6px;
+  width: var(--sc-snow-size);
+  height: var(--sc-snow-size);
+  border-radius: 50%;
+  background: #f2f7ff;
+  box-shadow: 0 0 2px #384c655c;
+  animation: sc-snow-fall linear infinite;
+}
+
+@keyframes sc-snow-fall {
+  to { transform: translate(var(--sc-snow-drift), calc(100vh + 8px)); }
+}
+
+html.sc-power-saver #sc-winter-snow { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #sc-winter-snow { display: none; }
+}
+
 /* ===== Ambient cover glow above the player bar (ambient.ts) ===== */
 .sc-ambient-layer {
   position: fixed;
@@ -3193,6 +3225,9 @@ body.theme-light #sc-custom-bg .sc-custom-bg-dim { background: rgba(255, 255, 25
 /* With a background picture the page's own fills (SoundCloud's and a theme's)
    step aside; the header and player bar turn to frosted glass. Popups, menus
    and inputs keep their fills. html.sc-has-bg outranks the theme selectors. */
+html.sc-has-bg { --sc-track-page-bg: transparent; }
+html.sc-has-bg #content:has(section[aria-label="Track header"]),
+html.sc-has-bg section[aria-label="Track header"],
 html.sc-has-bg,
 html.sc-has-bg body,
 html.sc-has-bg .l-container,

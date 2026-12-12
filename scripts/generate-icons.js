@@ -2,11 +2,15 @@ const path = require('path');
 const fs = require('fs');
 
 const SVG_INPUT = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_light.svg');
+const SVG_WINTER = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_light_winter.svg');
 const SVG_DARK = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_dark.svg');
 const ICONS_DIR = path.join(__dirname, '..', 'assets', 'icons');
 const ASSETS_DIR = path.join(__dirname, '..', 'assets');
+const WINTER_DIR = path.join(ASSETS_DIR, 'winter-icons');
 
 const SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024];
+// Extra sizes keep the tray and title-bar icons crisp at fractional scaling.
+const ICO_SIZES = SIZES.filter(size => size <= 256);
 
 function requiredFiles() {
   const iconFiles = SIZES.map(size => path.join(ICONS_DIR, `icon-${size}.png`));
@@ -14,12 +18,24 @@ function requiredFiles() {
     ...iconFiles,
     path.join(ICONS_DIR, 'icon.png'),
     path.join(ICONS_DIR, 'icon.ico'),
+    path.join(WINTER_DIR, 'icon.png'),
+    path.join(WINTER_DIR, 'icon.ico'),
     path.join(ASSETS_DIR, 'installer-header.bmp'),
   ];
 }
 
 function hasPrebuiltIcons() {
   return requiredFiles().every(file => fs.existsSync(file));
+}
+
+function prepareLogo(file) {
+  const logo = fs.readFileSync(file, 'utf8');
+  // Underlay the white silhouette with a thin dark edge for light taskbars.
+  const visiblePaths = logo.replace(/<mask\b[\s\S]*?<\/mask>/g, '');
+  const whitePaths = [...visiblePaths.matchAll(/<path\b[^>]+fill="white"\/>/g)].map(([p]) => p).join('');
+  const outline = `<g stroke="#25262a" stroke-width="32" stroke-linejoin="round">${whitePaths}</g>`;
+  return Buffer.from(logo.replace('viewBox="0 0 800 800"', 'viewBox="-18 -18 836 836"')
+    .replace(/<g clip-path="url\(#[^)]+\)">/, group => outline + group));
 }
 
 async function main() {
@@ -38,20 +54,15 @@ async function main() {
     throw new Error(`sharp is unavailable and required icon assets are missing: ${err.message}`);
   }
 
-  const logo = fs.readFileSync(SVG_INPUT, 'utf8');
-  // Underlay the white silhouette with a thin dark edge for light taskbars.
-  const whitePaths = [...logo.matchAll(/<path\b[^>]+fill="white"\/>/g)].map(([p]) => p).join('');
-  const outline = `<g stroke="#25262a" stroke-width="32" stroke-linejoin="round">${whitePaths}</g>`;
-  const svgBuffer = Buffer.from(logo.replace('viewBox="0 0 800 800"', 'viewBox="-18 -18 836 836"')
-    .replace('<g clip-path="url(#clip0_1_2)">', outline + '$&'));
+  const render = (svg, size) => sharp(svg)
+    .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .png();
+  const svgBuffer = prepareLogo(SVG_INPUT);
 
   // Generate PNGs
   for (const size of SIZES) {
     const outPath = path.join(ICONS_DIR, `icon-${size}.png`);
-    await sharp(svgBuffer)
-      .resize(size, size, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
-      .toFile(outPath);
+    await render(svgBuffer, size).toFile(outPath);
     console.log(`Generated ${outPath}`);
   }
 
@@ -114,15 +125,22 @@ async function main() {
   // Generate ICO from multiple sizes using png-to-ico
   try {
     const pngToIco = require('png-to-ico');
-    // 20, 24 and 40 px: tray and title-bar sizes at 125%, 150% and 250% scaling.
-    const icoSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-    const pngBuffers = icoSizes.map(s =>
+    const pngBuffers = ICO_SIZES.map(s =>
       fs.readFileSync(path.join(ICONS_DIR, `icon-${s}.png`))
     );
     const icoBuffer = await pngToIco(pngBuffers);
     const icoPath = path.join(ICONS_DIR, 'icon.ico');
     fs.writeFileSync(icoPath, icoBuffer);
     console.log(`Generated ${icoPath}`);
+
+    // The installed icons live in ICONS_DIR. The running app selects the
+    // seasonal assets separately, so shortcuts keep using the normal icon.
+    fs.mkdirSync(WINTER_DIR, { recursive: true });
+    const winterSvg = prepareLogo(SVG_WINTER);
+    const winterPNGs = await Promise.all(ICO_SIZES.map(size => render(winterSvg, size).toBuffer()));
+    fs.writeFileSync(path.join(WINTER_DIR, 'icon.png'), winterPNGs.at(-1));
+    fs.writeFileSync(path.join(WINTER_DIR, 'icon.ico'), await pngToIco(winterPNGs));
+    console.log(`Generated winter icons in ${WINTER_DIR}`);
   } catch (err) {
     console.error('Failed to generate ICO:', err.message);
     console.log('Install png-to-ico: npm install --save-dev png-to-ico');

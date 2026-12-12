@@ -135,6 +135,7 @@ export interface StoreSchema {
     batterySaver?: boolean;
     /** Cover-palette glow above the player bar (default on). */
     ambient?: boolean;
+    winterSnow?: boolean;
   };
   history: {
     enabled: boolean;
