@@ -24,13 +24,25 @@ test('native app icons return to normal when the app wakes after the winter dead
     },
     powerMonitor,
   };
-  let setupSeasonalIcon;
+  let setupSeasonalIcon, seasonalShortcutIcon;
   try {
     Module._load = (request, ...args) => request === 'electron' ? electron : originalLoad(request, ...args);
-    ({ setupSeasonalIcon } = require('../dist/main/seasonal-icon.js'));
+    ({ setupSeasonalIcon, seasonalShortcutIcon } = require('../dist/main/seasonal-icon.js'));
   } finally {
     Module._load = originalLoad;
   }
+
+  const exe = 'C:/Apps/SixteenCloud.exe';
+  const icon = 'C:/Apps/resources/winter.ico';
+  const stock = { target: exe, icon: exe.toLowerCase(), iconIndex: 0 };
+  const choose = (changes, winter) => seasonalShortcutIcon({ ...stock, ...changes }, exe, icon, winter);
+  assert.equal(choose({}, true), icon);
+  assert.equal(choose({ icon }, true), undefined);
+  assert.equal(choose({ icon }, false), exe);
+  assert.equal(choose({ target: 'C:/Other/SixteenCloud.exe' }, true), undefined);
+  assert.equal(choose({ icon: 'custom.ico' }, true), undefined);
+  assert.equal(choose({ icon: 'custom.ico' }, false), undefined);
+  assert.equal(choose({ iconIndex: 2 }, true), undefined);
 
   let now = new Date(2026, 11, 12).getTime();
   t.mock.method(Date, 'now', () => now);

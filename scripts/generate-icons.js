@@ -3,7 +3,7 @@ const fs = require('fs');
 
 const SVG_INPUT = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_light.svg');
 const SVG_WINTER = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_light_winter.svg');
-const SVG_DARK = path.join(__dirname, '..', 'icons', 'sixteencloud_logo_dark.svg');
+const INSTALLER_DIR = path.join(__dirname, '..', 'build');
 const ICONS_DIR = path.join(__dirname, '..', 'assets', 'icons');
 const ASSETS_DIR = path.join(__dirname, '..', 'assets');
 const WINTER_DIR = path.join(ASSETS_DIR, 'winter-icons');
@@ -21,6 +21,7 @@ function requiredFiles() {
     path.join(WINTER_DIR, 'icon.png'),
     path.join(WINTER_DIR, 'icon.ico'),
     path.join(ASSETS_DIR, 'installer-header.bmp'),
+    path.join(INSTALLER_DIR, 'installer-sidebar.bmp'),
   ];
 }
 
@@ -36,6 +37,73 @@ function prepareLogo(file) {
   const outline = `<g stroke="#25262a" stroke-width="32" stroke-linejoin="round">${whitePaths}</g>`;
   return Buffer.from(logo.replace('viewBox="0 0 800 800"', 'viewBox="-18 -18 836 836"')
     .replace(/<g clip-path="url\(#[^)]+\)">/, group => outline + group));
+}
+
+// NSIS expects uncompressed 24-bit bitmaps. Render at double resolution for high DPI.
+async function saveBitmap(image, file) {
+  const { data, info: { width: W, height: H } } = await image.removeAlpha().raw().toBuffer({ resolveWithObject: true });
+  // Build BMP file manually (24-bit, bottom-up)
+  const rowSize = Math.ceil(W * 3 / 4) * 4; // rows padded to 4-byte boundary
+  const pixelDataSize = rowSize * H;
+  const fileSize = 54 + pixelDataSize;
+  const bmp = Buffer.alloc(fileSize);
+
+  // BMP Header (14 bytes)
+  bmp.write('BM', 0);
+  bmp.writeUInt32LE(fileSize, 2);
+  bmp.writeUInt32LE(54, 10); // pixel data offset
+
+  // DIB Header (40 bytes)
+  bmp.writeUInt32LE(40, 14); // header size
+  bmp.writeInt32LE(W, 18);
+  bmp.writeInt32LE(H, 22);
+  bmp.writeUInt16LE(1, 26); // planes
+  bmp.writeUInt16LE(24, 28); // bits per pixel
+  bmp.writeUInt32LE(pixelDataSize, 34);
+
+  // Pixel data (bottom-up, BGR)
+  for (let y = 0; y < H; y++) {
+    const srcRow = (H - 1 - y) * W * 3; // flip vertically
+    const dstRow = 54 + y * rowSize;
+    for (let x = 0; x < W; x++) {
+      const si = srcRow + x * 3;
+      const di = dstRow + x * 3;
+      bmp[di] = data[si + 2];     // B
+      bmp[di + 1] = data[si + 1]; // G
+      bmp[di + 2] = data[si];     // R
+    }
+  }
+
+  fs.writeFileSync(file, bmp);
+  console.log(`Generated ${file}`);
+}
+
+async function generateInstallerArt(sharp) {
+  const wordmark = path.join(__dirname, '..', 'icons', 'sixteencloud_altlogo_text.svg');
+  const logo = async (file, width) => sharp(file, { density: 144 }).resize(width).png().toBuffer();
+  const canvas = (width, height) => sharp({ create: { width, height, channels: 3, background: '#111111' } });
+  const header = canvas(300, 114).composite([
+    { input: await logo(SVG_INPUT, 92), left: 12, top: 11 },
+    { input: await logo(wordmark, 158), left: 112, top: 48 },
+  ]);
+  await saveBitmap(header, path.join(ASSETS_DIR, 'installer-header.bmp'));
+
+  // A played waveform and its reflection, in the same proportions as the player.
+  const bars = Array.from({ length: 55 }, (_, i) => {
+    const x = i * 6;
+    const envelope = 0.55 + 0.3 * Math.sin(i * 0.18) + 0.15 * Math.cos(i * 0.42);
+    const h = Math.round(10 + 112 * envelope * (0.7 + 0.3 * Math.sin(i * 2.4)));
+    const fill = i < 34 ? '#ff5500' : '#747477';
+    return '<g fill="' + fill + '"><rect x="' + x + '" y="' + (134-h) + '" width="4" height="' + h + '" rx="2"/>' +
+      '<rect opacity=".34" x="' + x + '" y="138" width="4" height="' + Math.round(h * 0.46) + '" rx="2"/></g>';
+  }).join('');
+  const wave = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="328" height="200">' + bars + '</svg>');
+  const sidebar = canvas(328, 628).composite([
+    { input: await logo(SVG_INPUT, 210), left: 59, top: 78 },
+    { input: await logo(wordmark, 222), left: 53, top: 258 },
+    { input: wave, left: 0, top: 382 },
+  ]);
+  await saveBitmap(sidebar, path.join(INSTALLER_DIR, 'installer-sidebar.bmp'));
 }
 
 async function main() {
@@ -73,54 +141,7 @@ async function main() {
   );
   console.log('Copied icon.png');
 
-  // Generate NSIS installer header BMP (150x57) from dark logo
-  try {
-    const darkSvg = fs.readFileSync(SVG_DARK);
-    const headerPath = path.join(ASSETS_DIR, 'installer-header.bmp');
-    const W = 150, H = 57;
-    const { data } = await sharp(darkSvg)
-      .resize(W, H, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 1 } })
-      .flatten({ background: { r: 255, g: 255, b: 255 } })
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-
-    // Build BMP file manually (24-bit, bottom-up)
-    const rowSize = Math.ceil(W * 3 / 4) * 4; // rows padded to 4-byte boundary
-    const pixelDataSize = rowSize * H;
-    const fileSize = 54 + pixelDataSize;
-    const bmp = Buffer.alloc(fileSize);
-
-    // BMP Header (14 bytes)
-    bmp.write('BM', 0);
-    bmp.writeUInt32LE(fileSize, 2);
-    bmp.writeUInt32LE(54, 10); // pixel data offset
-
-    // DIB Header (40 bytes)
-    bmp.writeUInt32LE(40, 14); // header size
-    bmp.writeInt32LE(W, 18);
-    bmp.writeInt32LE(H, 22);
-    bmp.writeUInt16LE(1, 26); // planes
-    bmp.writeUInt16LE(24, 28); // bits per pixel
-    bmp.writeUInt32LE(pixelDataSize, 34);
-
-    // Pixel data (bottom-up, BGR)
-    for (let y = 0; y < H; y++) {
-      const srcRow = (H - 1 - y) * W * 3; // flip vertically
-      const dstRow = 54 + y * rowSize;
-      for (let x = 0; x < W; x++) {
-        const si = srcRow + x * 3;
-        const di = dstRow + x * 3;
-        bmp[di] = data[si + 2];     // B
-        bmp[di + 1] = data[si + 1]; // G
-        bmp[di + 2] = data[si];     // R
-      }
-    }
-
-    fs.writeFileSync(headerPath, bmp);
-    console.log(`Generated ${headerPath}`);
-  } catch (err) {
-    console.error('Failed to generate installer header BMP:', err.message);
-  }
+  await generateInstallerArt(sharp);
 
   // Generate ICO from multiple sizes using png-to-ico
   try {
