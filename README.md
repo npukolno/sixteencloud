@@ -22,6 +22,8 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 
 > Unofficial client. Not affiliated with, endorsed by, or sponsored by SoundCloud.
 
+![SixteenCloud v3.1.1 update](docs/assets/sixteencloud-v3.1.1.jpg)
+
 ## Screenshots
 
 ![Discover](docs/screenshots/home.jpg)
