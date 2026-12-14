@@ -15,7 +15,8 @@
     "generate-icons": "node scripts/generate-icons.js",
     "package": "npm run build && npm run generate-icons && electron-builder --win",
     "package:linux": "npm run build && npm run generate-icons && electron-builder --linux AppImage deb pacman",
-    "package:mac": "npm run build && npm run generate-icons && electron-builder --mac zip"
+    "package:mac": "npm run build && npm run generate-icons && electron-builder --mac zip",
+    "distribution": "node scripts/distribution.mjs"
   },
   "author": {
     "name": "ocb2016 publishing®",

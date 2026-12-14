@@ -94,6 +94,8 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 
 Grab the latest asset from [Releases](https://github.com/npukolno/sixteencloud/releases/latest).
 
+Maintainers can find the [distribution and signing guide](packaging/README.md) in the repository.
+
 ### Windows
 
 Download **`SixteenCloud.Setup.VERSION.exe`** and run it. The installer is per-user and does not require administrator rights. If SmartScreen warns about an unsigned publisher, choose **More info → Run anyway**.
@@ -122,7 +124,7 @@ xattr -dr com.apple.quarantine /Applications/SixteenCloud.app
 | --- | --- |
 | Windows (NSIS) | In-app banner → download → restart. Installs silently. |
 | Linux AppImage | In-app banner → download → restart. |
-| Linux deb | In-app update downloads the package; installing may require privileges. |
+| Linux deb / RPM | Update via your package manager or install a newer package manually. |
 | Linux pacman | Not auto-installed by the app — update the package manually. |
 | macOS zip | Manual replacement (unsigned builds cannot self-install). |
 
@@ -146,6 +148,7 @@ Packaging:
 
 ```bash
 npm run package:linux   # AppImage + deb + pacman → release/
+bash packaging/build-rpm.sh  # Linux x64, after package:linux, requires rpmbuild
 npm run package          # Windows NSIS → release/ (run on Windows or Wine-capable CI)
 npm run package:mac      # macOS zip → release/ (unsigned; run on macOS for signing/notarization)
 ```

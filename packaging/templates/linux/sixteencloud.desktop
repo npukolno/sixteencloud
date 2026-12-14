@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=SixteenCloud
+Comment=Unofficial SoundCloud desktop client
+Exec=sixteencloud %U
+Icon=sixteencloud
+Type=Application
+Terminal=false
+Categories=AudioVideo;Audio;Music;
+MimeType=x-scheme-handler/sixteencloud;
+StartupWMClass=SixteenCloud

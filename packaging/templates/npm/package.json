@@ -1,0 +1,13 @@
+{
+  "name": "sixteencloud",
+  "version": "@VERSION@",
+  "description": "Download and open the official SixteenCloud desktop release",
+  "license": "MIT",
+  "repository": "github:npukolno/sixteencloud",
+  "type": "module",
+  "bin": { "sixteencloud": "cli.mjs" },
+  "files": ["cli.mjs", "assets.json"],
+  "os": ["win32", "linux", "darwin"],
+  "cpu": ["x64"],
+  "engines": { "node": ">=22" }
+}

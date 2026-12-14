@@ -1,0 +1,6 @@
+{
+  "base": "@BASE@",
+  "win32": { "ext": "exe", "sha256": "@EXE@" },
+  "linux": { "ext": "AppImage", "sha256": "@APPIMAGE@" },
+  "darwin": { "ext": "zip", "sha256": "@ZIP@" }
+}

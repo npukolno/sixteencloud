@@ -2,10 +2,12 @@ import { app, BrowserWindow, ipcMain } from 'electron';
 import { IPC_CHANNELS } from '../shared/constants';
 import { getScriptTranslations } from '../shared/i18n';
 import { logInfo } from './logger';
+import { usesDesktopUpdater } from '../shared/update-policy';
 
 let autoUpdater: any = null;
 
 function getAutoUpdater(): any {
+  if (!usesDesktopUpdater(process.platform, process.env)) return null;
   if (autoUpdater) return autoUpdater;
   try {
     const mod = require('electron-updater');

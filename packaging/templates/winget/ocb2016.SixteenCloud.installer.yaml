@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
+PackageIdentifier: ocb2016.SixteenCloud
+PackageVersion: '@VERSION@'
+InstallerType: nullsoft
+Scope: user
+UpgradeBehavior: install
+Protocols:
+  - sixteencloud
+Installers:
+  - Architecture: x64
+    InstallerUrl: @BASE@.exe
+    InstallerSha256: @EXE@
+ManifestType: installer
+ManifestVersion: 1.10.0

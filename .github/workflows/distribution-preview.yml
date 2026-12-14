@@ -1,0 +1,93 @@
+name: Distribution preview
+
+on:
+  workflow_dispatch: {} # Build and verify only, even when run against a tag.
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    uses: ./.github/workflows/windows-package.yml
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: Linux
+            targets: --linux AppImage deb pacman
+          - os: macos-15-intel
+            platform: macOS
+            targets: --mac zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools libasound2 libgtk-3-0 libnss3 xvfb rpm
+      - run: npm ci
+      - run: npm test
+      - run: npm exec -- electron-builder ${{ matrix.targets }} --x64 --publish never
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/smoke-packaged.mjs release/linux-unpacked/sixteencloud
+      - if: runner.os == 'Linux'
+        run: bash packaging/build-rpm.sh
+      - if: runner.os == 'macOS'
+        run: node scripts/smoke-packaged.mjs release/mac/SixteenCloud.app/Contents/MacOS/SixteenCloud
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: SixteenCloud-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            release/SixteenCloud.Setup.*.AppImage
+            release/SixteenCloud.Setup.*.deb
+            release/SixteenCloud.Setup.*.pacman
+            release/SixteenCloud.Setup.*.rpm
+            release/SixteenCloud.Setup.*.linux-x64.tar.gz
+            release/SixteenCloud.Setup.*.zip
+            release/SixteenCloud.Setup.*.zip.blockmap
+            release/latest-*.yml
+
+  verify:
+    needs: [windows, unix]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: SixteenCloud-*
+          path: assets-to-publish
+          merge-multiple: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Prepare distribution manifests
+        run: |
+          node scripts/distribution.mjs all assets-to-publish distribution
+          (cd assets-to-publish && sha256sum -c ../distribution/SHA256SUMS)
+          (cd distribution/npm && npm pack --dry-run)
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("distribution/flatpak/me.ocb2016.SixteenCloud.metainfo.xml")'
+          cp distribution/SHA256SUMS assets-to-publish/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: distribution
+          path: distribution/
+          if-no-files-found: error
+      - name: Exercise repository signing with a disposable key
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apt-utils createrepo-c rpm nix-bin flatpak-builder
+          nix-instantiate --parse distribution/nix/package.nix >/dev/null
+          (cd distribution/flatpak && flatpak-builder --show-manifest me.ocb2016.SixteenCloud.yml >/dev/null)
+          export GNUPGHOME=$(mktemp -d)
+          gpg --batch --passphrase '' --quick-generate-key 'CI <ci@example.invalid>' rsa3072 sign 1d
+          export SIGNING_FINGERPRINT=$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+          bash packaging/repositories.sh assets-to-publish "$RUNNER_TEMP/repositories"

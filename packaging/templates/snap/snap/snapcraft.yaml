@@ -1,0 +1,32 @@
+name: sixteencloud
+version: '@VERSION@'
+summary: Unofficial SoundCloud desktop client
+description: |
+  Listen to SoundCloud playlists, follow synced lyrics and adjust a ten-band equalizer.
+base: core24
+grade: stable
+confinement: strict
+license: MIT
+platforms:
+  amd64:
+plugs:
+  browser-support:
+    interface: browser-support
+    allow-sandbox: true
+apps:
+  sixteencloud:
+    command: app/sixteencloud
+    extensions: [gnome]
+    plugs: [network, network-bind, audio-playback, browser-support, home]
+    environment:
+      DISABLE_WAYLAND: '1'
+parts:
+  sixteencloud:
+    plugin: dump
+    source: @BASE@.linux-x64.tar.gz
+    source-type: tar
+    source-checksum: sha256/@TAR@
+    stage-packages: [libnss3, libxss1, libasound2t64]
+    override-build: |
+      craftctl default
+      chmod 0755 "$CRAFT_PART_INSTALL/app/chrome-sandbox"

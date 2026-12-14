@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>me.ocb2016.SixteenCloud</id>
+  <name>SixteenCloud</name>
+  <summary>Listen to SoundCloud with synced lyrics</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="me.ocb2016"><name>ocb2016 publishing®</name></developer>
+  <description>
+    <p>Explore SoundCloud, play your playlists and follow lyrics in time with the music.
+    Adjust the sound with a ten-band equalizer and control playback from your desktop.</p>
+    <p>SixteenCloud is an independent client and is unaffiliated with SoundCloud.</p>
+  </description>
+  <launchable type="desktop-id">me.ocb2016.SixteenCloud.desktop</launchable>
+  <url type="homepage">https://sixteencloud.ocb2016.me/</url>
+  <url type="bugtracker">https://github.com/npukolno/sixteencloud/issues</url>
+  <screenshots>
+    <screenshot type="default"><image>https://raw.githubusercontent.com/npukolno/sixteencloud/v@VERSION@/docs/screenshots/home.jpg</image></screenshot>
+    <screenshot><image>https://raw.githubusercontent.com/npukolno/sixteencloud/v@VERSION@/docs/screenshots/lyrics.jpg</image></screenshot>
+  </screenshots>
+  <releases><release version="@VERSION@" date="@DATE@"/></releases>
+</component>

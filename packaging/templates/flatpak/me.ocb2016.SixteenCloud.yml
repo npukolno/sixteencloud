@@ -1,0 +1,37 @@
+app-id: me.ocb2016.SixteenCloud
+runtime: org.freedesktop.Platform
+runtime-version: '25.08'
+sdk: org.freedesktop.Sdk
+base: org.electronjs.Electron2.BaseApp
+base-version: '25.08'
+command: sixteencloud
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=x11
+  - --socket=pulseaudio
+  - --device=dri
+  - --filesystem=xdg-download
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --own-name=org.mpris.MediaPlayer2.sixteencloud
+modules:
+  - name: sixteencloud
+    buildsystem: simple
+    build-commands:
+      - cp -a app /app/sixteencloud
+      - install -Dm755 run.sh /app/bin/sixteencloud
+      - install -Dm644 LICENSE /app/share/licenses/$FLATPAK_ID/LICENSE
+      - install -Dm644 icon.png /app/share/icons/hicolor/512x512/apps/$FLATPAK_ID.png
+      - sed -i "s/^Icon=.*/Icon=$FLATPAK_ID/" sixteencloud.desktop
+      - install -Dm644 sixteencloud.desktop /app/share/applications/$FLATPAK_ID.desktop
+      - install -Dm644 *.metainfo.xml /app/share/metainfo/$FLATPAK_ID.metainfo.xml
+    sources:
+      - type: archive
+        url: @BASE@.linux-x64.tar.gz
+        sha256: @TAR@
+      - type: file
+        path: me.ocb2016.SixteenCloud.metainfo.xml
+      - type: script
+        dest-filename: run.sh
+        commands:
+          - exec zypak-wrapper /app/sixteencloud/sixteencloud "$@"
