@@ -1,7 +1,7 @@
 # SixteenCloud distribution
 
 Run commands from the repository root. Targets are x64. All names below are proposed
-until the relevant registry accepts them. The AUR files remain on their previous release.
+until the relevant registry accepts them. The AUR files in packaging/aur track the published release.
 
 ## Before tagging
 
