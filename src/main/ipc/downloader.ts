@@ -38,8 +38,14 @@ export function resolveFfmpegPath(): string {
   } catch { /* ffmpeg-static not installed */ }
   const candidates = [process.env.SIXTEENCLOUD_FFMPEG, staticPath, '/usr/bin/ffmpeg', '/usr/local/bin/ffmpeg']
     .filter((c): c is string => !!c);
+  // Electron's fs sees files inside app.asar, but lyricsync uses spawn and needs
+  // the real executable that electron-builder unpacks alongside the archive.
+  const appPath = app.getAppPath();
   for (const candidate of candidates) {
-    try { if (fs.existsSync(candidate)) return candidate; } catch { /* try next */ }
+    const executable = appPath.endsWith('.asar') && candidate.startsWith(appPath + path.sep)
+      ? `${appPath}.unpacked${candidate.slice(appPath.length)}`
+      : candidate;
+    try { if (fs.existsSync(executable)) return executable; } catch { /* try next */ }
   }
   // Never a bare name on Windows: its search would try the current directory first.
   return findOnPath('ffmpeg') || (process.platform === 'win32' ? '' : 'ffmpeg');

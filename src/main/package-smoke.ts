@@ -1,4 +1,6 @@
 import { app, BrowserWindow, dialog, session } from 'electron';
+import { spawn } from 'child_process';
+import { once } from 'events';
 import path from 'path';
 import fs from 'fs/promises';
 import { setupAppIPC } from './ipc/app';
@@ -28,6 +30,12 @@ async function verifyPlaybackAndSettings(): Promise<void> {
   await fs.mkdir(cache, { recursive: true });
   const media = path.join(cache, offlineMediaId(trackId) + '.mp3');
   await runDownloadFfmpeg(['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=8', '-y', media], AbortSignal.timeout(12_000));
+  // Electron can run execFile against an ASAR path even when lyricsync's spawn cannot.
+  const decode = spawn(resolveFfmpegPath(), ['-v', 'error', '-nostdin', '-i', media, '-f', 'null', '-'], {
+    stdio: 'ignore', windowsHide: true, timeout: 12_000,
+  });
+  const [code, signal] = await once(decode, 'close');
+  if (code !== 0) throw new Error(`FFmpeg decode via spawn failed (${code ?? signal})`);
   await fs.writeFile(media + '.json', JSON.stringify({
     trackId, title: name, artist: 'Fixture', artworkUrl: '', cachedAt: new Date().toISOString(),
     duration: 8, fileSize: (await fs.stat(media)).size,
@@ -123,7 +131,6 @@ export async function runPackageSmoke(dir: string): Promise<void> {
       fs.access(path.join(__dirname, '../renderer/offline-player/index.html')),
       fs.access(path.join(__dirname, '../renderer/page/lyricsync.js')),
     ]);
-    await runDownloadFfmpeg(['-version'], AbortSignal.timeout(12_000));
     if (!getHistoryFile().getTracks().some((item: any) => item?.title === 'SixteenCloud migration fixture')) {
       throw new Error('The previous-format history did not migrate');
     }
