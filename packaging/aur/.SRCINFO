@@ -1,7 +1,7 @@
 pkgbase = sixteencloud-bin
 	pkgdesc = SoundCloud desktop client with synced lyrics, an equalizer and offline playback
 	pkgver = 3.1.2
-	pkgrel = 1
+	pkgrel = 2
 	url = https://sixteencloud.ocb2016.me/
 	arch = x86_64
 	license = MIT
@@ -17,11 +17,11 @@ pkgbase = sixteencloud-bin
 	optdepends = libsecret: desktop keyring integration
 	provides = sixteencloud=3.1.2
 	conflicts = sixteencloud
-	noextract = SixteenCloud.Setup.3.1.2.pacman
+	noextract = SixteenCloud.Setup.3.1.2-2.pacman
 	options = !strip
-	source = https://github.com/npukolno/sixteencloud/releases/download/v3.1.2/SixteenCloud.Setup.3.1.2.pacman
+	source = SixteenCloud.Setup.3.1.2-2.pacman::https://github.com/npukolno/sixteencloud/releases/download/v3.1.2/SixteenCloud.Setup.3.1.2.pacman
 	source = sixteencloud-3.1.2.LICENSE::https://raw.githubusercontent.com/npukolno/sixteencloud/v3.1.2/LICENSE
-	sha256sums = 16b7597d1ce1a9b83f4d64f7d2c7c0621fdc5fb38681c754d881e816588fd28b
+	sha256sums = 1358be31dfa047279dbb04a5830a294c3ce17191321684ecb7d4c8141e01db8d
 	sha256sums = 6845dfeddd54b45897bb22f42c070f4a155dd9fa3f5e7d2b0003e0781f0d83f9
 
 pkgname = sixteencloud-bin
