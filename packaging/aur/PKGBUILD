@@ -1,10 +1,10 @@
 # Maintainer: ocb2016 <ocb2016@users.noreply.github.com>
 pkgname=sixteencloud-bin
-pkgver=3.1.2
-pkgrel=2
+pkgver=3.1.3
+pkgrel=1
 pkgdesc='SoundCloud desktop client with synced lyrics, an equalizer and offline playback'
 arch=('x86_64')
-url='https://sixteencloud.ocb2016.me/'
+url='https://sixteencloud.com/'
 license=('MIT')
 depends=('alsa-lib' 'gtk3' 'hicolor-icon-theme' 'libnotify' 'libxss' 'nss' 'xdg-utils')
 optdepends=('libappindicator-gtk3: system tray integration'
@@ -18,7 +18,7 @@ _archive="SixteenCloud.Setup.$pkgver-$pkgrel.pacman"
 source=("$_archive::https://github.com/npukolno/sixteencloud/releases/download/v$pkgver/SixteenCloud.Setup.$pkgver.pacman"
         "sixteencloud-$pkgver.LICENSE::https://raw.githubusercontent.com/npukolno/sixteencloud/v$pkgver/LICENSE")
 noextract=("$_archive")
-sha256sums=('1358be31dfa047279dbb04a5830a294c3ce17191321684ecb7d4c8141e01db8d'
+sha256sums=('ad47bfafd291a9c518f0a5ce514dac629e75d3bbbeda5902f6324dae249e07ad'
             '6845dfeddd54b45897bb22f42c070f4a155dd9fa3f5e7d2b0003e0781f0d83f9')
 
 package() {
