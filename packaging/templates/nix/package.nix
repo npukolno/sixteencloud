@@ -18,7 +18,7 @@ appimageTools.wrapType2 {
   '';
   meta = {
     description = "Unofficial SoundCloud client with synced lyrics and an equalizer";
-    homepage = "https://sixteencloud.ocb2016.me/";
+    homepage = "https://sixteencloud.com/";
     license = lib.licenses.mit;
     platforms = [ "x86_64-linux" ];
     mainProgram = pname;

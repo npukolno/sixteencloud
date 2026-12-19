@@ -12,7 +12,7 @@ Ad-free playback · synced lyrics · 10-band EQ · visualizer · downloads · Di
 [![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-333?style=flat-square)](#install)
 [![License](https://img.shields.io/badge/license-MIT-333?style=flat-square)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
+[Website](https://sixteencloud.com) · [Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Build from source](#build-from-source)
 
 </div>
 
@@ -59,6 +59,7 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 ## Features
 
 - **Ad-free playback** — request filtering plus cosmetic cleanup of promoted content.
+- **Widevine DRM playback** — protected SoundCloud tracks (`ctr-encrypted-hls`) play normally instead of auto-skipping (powered by castLabs ECS with automatic Widevine CDM updates and VMP signing on Windows and macOS).
 - **Synced lyrics** — LRC from LRCLIB, NetEase and QQ; plain lyrics from Genius, Musixmatch, lyrics.ovh, AZLyrics, ChartLyrics and lyrist. Smarter track matching, a sync-offset slider, an "other versions" picker and a blurred full-screen mode with ±0.5 s sync nudges, a version switcher and the cover next to the title.
 - **Lyrics sync** — make your own time-synced lyrics from the Sync tab. Local speech models align the lines and words to the audio. Preview a line, adjust its start time, save the result to the lyric library, or export an LRC file. Russian and English models download on demand. The results include elapsed times by stage and sampled memory use.
 - **Player tools** — skip promoted tracks and 30-second previews, resume where you left off after a restart, playback speed, sleep timer, seek steps of 5–30 s, an A–B loop (`Alt+J` / `Alt+L` / `Alt+K`, rebindable), track-change notifications and ListenBrainz scrobbling.

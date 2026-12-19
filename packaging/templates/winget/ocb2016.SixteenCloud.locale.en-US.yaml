@@ -4,7 +4,7 @@ PackageVersion: '@VERSION@'
 PackageLocale: en-US
 Publisher: ocb2016 publishing®
 PackageName: SixteenCloud
-PackageUrl: https://sixteencloud.ocb2016.me/
+PackageUrl: https://sixteencloud.com/
 PublisherUrl: https://ocb2016.me/
 PublisherSupportUrl: https://github.com/npukolno/sixteencloud/issues
 License: MIT

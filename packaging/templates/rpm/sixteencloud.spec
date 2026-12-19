@@ -7,7 +7,7 @@ Version: @VERSION@
 Release: 1%{?dist}
 Summary: Unofficial SoundCloud desktop client
 License: MIT
-URL: https://sixteencloud.ocb2016.me/
+URL: https://sixteencloud.com/
 Source0: @BASE@.linux-x64.tar.gz
 ExclusiveArch: x86_64
 Requires: alsa-lib, gtk3, nss, libXScrnSaver, libnotify, libXtst, mesa-libgbm, xdg-utils

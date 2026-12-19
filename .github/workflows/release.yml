@@ -10,6 +10,7 @@ permissions:
 jobs:
   windows:
     uses: ./.github/workflows/windows-package.yml
+    secrets: inherit
 
   unix:
     strategy:
@@ -26,6 +27,9 @@ jobs:
     timeout-minutes: 35
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+      EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+      SIXTEENCLOUD_VMP_REQUIRED: ${{ secrets.EVS_ACCOUNT_NAME != '' && '1' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -36,7 +40,17 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libarchive-tools libasound2 libgtk-3-0 libnss3 xvfb
       - run: npm ci
       - run: npm test
-      - run: npm exec -- electron-builder ${{ matrix.targets }} --x64 --publish never
+      - name: Install castLabs EVS client
+        if: runner.os == 'macOS' && env.EVS_ACCOUNT_NAME != ''
+        run: python3 -m pip install --upgrade castlabs-evs
+      - if: runner.os != 'macOS' || env.EVS_ACCOUNT_NAME == ''
+        run: npm exec -- electron-builder ${{ matrix.targets }} --x64 --publish never
+      - name: Package and VMP-sign macOS app
+        if: runner.os == 'macOS' && env.EVS_ACCOUNT_NAME != ''
+        run: |
+          npm exec -- electron-builder --mac dir --x64 --publish never
+          node scripts/vmp-sign.mjs release/mac darwin
+          npm exec -- electron-builder --mac zip --x64 --prepackaged release/mac/SixteenCloud.app --publish never
       - if: runner.os == 'Linux'
         run: xvfb-run -a node scripts/smoke-packaged.mjs release/linux-unpacked/sixteencloud
       - if: runner.os == 'macOS'

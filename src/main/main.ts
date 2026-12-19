@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut } from 'electron';
+import { app, BrowserWindow, components, globalShortcut } from 'electron';
 import { setupIPC, getStore, initStore, flushHistory } from './ipc';
 import { createTray, destroyTray, setMiniPlayerToggle } from './tray';
 import { setupSeasonalIcon } from './seasonal-icon';
@@ -10,7 +10,7 @@ import { configureLinuxPaths, setupLinuxDesktopIntegration, destroyLinuxDesktopI
 import { setupWindowsTaskbar } from './windows-taskbar';
 import { CHROME_UA } from '../shared/constants';
 import { dispatchPlayback, setupPlayback } from './playback';
-import { logWarn } from './logger';
+import { logInfo, logWarn } from './logger';
 import { runInPage } from './page';
 import { injectOverlaySystem, setupOverlayIPC } from './overlays';
 import { createMainWindow, createSplash } from './window';
@@ -28,6 +28,7 @@ import { setupMiniPlayer, toggleMiniPlayer } from './mini-player';
 import { getTitlebarScript } from '../renderer/overlays/titlebar';
 import path from 'path';
 import { runPackageSmoke } from './package-smoke';
+import { initWidevine } from './widevine';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -120,10 +121,15 @@ app.whenReady().then(async () => {
   // DNS and the anti-DPI route must be in place before the first page load.
   await applyNetworkSettings();
 
+  const splash = createSplash();
+  // Initialise the Widevine CDM while the splash is already up so the first
+  // SoundCloud load sees com.widevine.alpha without a blank startup delay.
+  await initWidevine(components, { logInfo, logWarn });
+
   let pushPowerState: () => void = () => {};
   let openOffline: (disconnected?: boolean) => void = () => {};
   const win = createMainWindow({
-    splash: createSplash(),
+    splash,
     injectPage: (w) => injectPage(w, () => pushPowerState()),
     onUnavailable: () => openOffline(true),
   });

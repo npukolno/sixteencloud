@@ -135,7 +135,7 @@ function installLoadRecovery(win: BrowserWindow, onUnavailable?: () => void, onL
     retry = setTimeout(() => { if (!win.isDestroyed()) void win.loadURL(SOUNDCLOUD_URL).catch(() => {}); }, 2000);
   });
   win.webContents.on('did-finish-load', () => {
-    if (currentLoadFailed || !isTrustedSoundCloudUrl(win.webContents.getURL())) return;
+    if (win.isDestroyed() || currentLoadFailed || !isTrustedSoundCloudUrl(win.webContents.getURL())) return;
     clearTimeout(retry);
     loadFailureCount = 0;
     waitingForReconnect = false;
@@ -244,6 +244,7 @@ export function createMainWindow(opts: MainWindowOptions): BrowserWindow {
   // One ordered pipeline per page load. dom-ready, not did-finish-load: the
   // latter also waits for every ad and tracker script on the page.
   win.webContents.on('dom-ready', () => {
+    if (win.isDestroyed()) return;
     opts.injectPage(win);
     if (overlaysReady) return;
     // Scripts run in the order they were queued, so this resolves once

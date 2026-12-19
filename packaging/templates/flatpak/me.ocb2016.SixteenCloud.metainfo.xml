@@ -12,7 +12,7 @@
     <p>SixteenCloud is an independent client and is unaffiliated with SoundCloud.</p>
   </description>
   <launchable type="desktop-id">me.ocb2016.SixteenCloud.desktop</launchable>
-  <url type="homepage">https://sixteencloud.ocb2016.me/</url>
+  <url type="homepage">https://sixteencloud.com/</url>
   <url type="bugtracker">https://github.com/npukolno/sixteencloud/issues</url>
   <screenshots>
     <screenshot type="default"><image>https://raw.githubusercontent.com/npukolno/sixteencloud/v@VERSION@/docs/screenshots/home.jpg</image></screenshot>
