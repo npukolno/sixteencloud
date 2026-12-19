@@ -85,7 +85,6 @@ export async function initWidevine(
 
   const timeoutPromise = new Promise<'timeout'>((resolve) => {
     timer = setTimeout(() => resolve('timeout'), timeoutMs);
-    timer.unref?.();
   });
 
   try {
