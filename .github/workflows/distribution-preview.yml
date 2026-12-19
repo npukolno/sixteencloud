@@ -41,7 +41,10 @@ jobs:
       - run: npm test
       - name: Install castLabs EVS client
         if: runner.os == 'macOS' && env.EVS_ACCOUNT_NAME != ''
-        run: python3 -m pip install --upgrade castlabs-evs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/evs-venv"
+          "$RUNNER_TEMP/evs-venv/bin/pip" install --upgrade castlabs-evs
+          echo "EVS_PYTHON=$RUNNER_TEMP/evs-venv/bin/python" >> "$GITHUB_ENV"
       - if: runner.os != 'macOS' || env.EVS_ACCOUNT_NAME == ''
         run: npm exec -- electron-builder ${{ matrix.targets }} --x64 --publish never
       - name: Package and VMP-sign macOS app
