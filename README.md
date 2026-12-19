@@ -5,7 +5,7 @@
 # SixteenCloud
 
 **A desktop SoundCloud client that feels native.**
-Ad-free playback · synced lyrics · 10-band EQ · visualizer · downloads · Discord RPC
+Ad-free playback · synced lyrics · 10-band EQ · visualizer · AI track filter · downloads · Discord RPC
 
 [![Latest release](https://img.shields.io/github/v/release/npukolno/sixteencloud?style=flat-square&label=latest&color=e8500a)](https://github.com/npukolno/sixteencloud/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/npukolno/sixteencloud/total?style=flat-square&label=total%20downloads&color=333)](https://github.com/npukolno/sixteencloud/releases)
@@ -63,6 +63,7 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 - **Synced lyrics** — LRC from LRCLIB, NetEase and QQ; plain lyrics from Genius, Musixmatch, lyrics.ovh, AZLyrics, ChartLyrics and lyrist. Smarter track matching, a sync-offset slider, an "other versions" picker and a blurred full-screen mode with ±0.5 s sync nudges, a version switcher and the cover next to the title.
 - **Lyrics sync** — make your own time-synced lyrics from the Sync tab. Local speech models align the lines and words to the audio. Preview a line, adjust its start time, save the result to the lyric library, or export an LRC file. Russian and English models download on demand. The results include elapsed times by stage and sampled memory use.
 - **Player tools** — skip promoted tracks and 30-second previews, resume where you left off after a restart, playback speed, sleep timer, seek steps of 5–30 s, an A–B loop (`Alt+J` / `Alt+L` / `Alt+K`, rebindable), track-change notifications and ListenBrainz scrobbling.
+- **AI track detector** — optional local audio analysis (no external APIs) that marks AI-generated tracks (Suno / Udio) with an `AI` badge in the player bar, on track pages and in feeds, with quick skip/allow controls and optional auto-skip.
 - **Player bar shortcuts** — Lyrics, Download and Save offline buttons right next to the cover in SoundCloud's own player bar.
 - **Accent from cover art** — the whole interface can take its colour from the playing track.
 - **Search shortcuts** — `/` or Ctrl+K focuses search; recent queries open as a dropdown.
@@ -72,7 +73,7 @@ SixteenCloud wraps the SoundCloud web player in Electron and adds the parts a mu
 - **Offline library** — open saved tracks from the offline panel or the tray and play them without a network connection. HLS saves are converted to local audio. The offline player supports seeking and advances through the library.
 - **Mini player** — always-on-top window that follows your theme and accent, with like and lyrics buttons.
 - **Feed without reposts** — show, fold or hide reposts in the home feed.
-- **Discord Rich Presence** — current track, artist and artwork.
+- **Discord Rich Presence** — current track, artist, artwork, progress and optional "Listening to &lt;Artist&gt;" header (`status_display_type` + live settings sync). Works with Discord, Discord Phoenix and Vesktop.
 - **Linux integration** — tray, MPRIS (`org.mpris.MediaPlayer2.sixteencloud`), media keys, desktop entry, notification controls.
 - **Windows taskbar** — previous / play-pause / next under the window thumbnail and track progress on the taskbar button.
 - **Battery saver** — on battery power the visualizer, blur and animations switch off (can be disabled in Settings).

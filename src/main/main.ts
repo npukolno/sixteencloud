@@ -4,6 +4,7 @@ import { createTray, destroyTray, setMiniPlayerToggle } from './tray';
 import { setupSeasonalIcon } from './seasonal-icon';
 import { checkForUpdates, setupUpdaterIPC } from './updater';
 import { setupDiscordRPC, destroyDiscordRPC } from './discord';
+import { setupAiDetector, destroyAiDetector } from './ai-detector';
 import { setupOfflineCache } from './offline-cache';
 import { registerOfflineScheme, setupOfflinePlayer } from './offline-player';
 import { configureLinuxPaths, setupLinuxDesktopIntegration, destroyLinuxDesktopIntegration } from './linux-integration';
@@ -144,6 +145,7 @@ app.whenReady().then(async () => {
   pushPowerState = setupBatterySaver(win);
   setupWindowsTaskbar(win, { previous: () => dispatchPlayback(win, 'prev'), playPause: () => dispatchPlayback(win, 'play-pause'), next: () => dispatchPlayback(win, 'next') });
   setupDiscordRPC(win);
+  setupAiDetector(win);
   setupOfflineCache(win);
   setupLinuxDesktopIntegration(win);
   setupMiniPlayer(() => mainWindow);
@@ -167,6 +169,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   destroyDiscordRPC();
+  destroyAiDetector();
   destroyLinuxDesktopIntegration();
   destroyTray();
   app.quit();

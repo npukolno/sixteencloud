@@ -28,6 +28,20 @@ export function getPlayerToolsOverlayHTML(): string {
       </div>
       <div class="sc-overlay-toggle">
         <div>
+          <span class="sc-overlay-toggle-label">${t('player.ai_detect')}</span>
+          <div class="sc-pl-desc">${t('player.ai_detect_desc')}</div>
+        </div>
+        <label class="sc-overlay-switch"><input type="checkbox" id="sc-pl-ai-detect"><span class="sc-overlay-switch-slider"></span></label>
+      </div>
+      <div class="sc-overlay-toggle">
+        <div>
+          <span class="sc-overlay-toggle-label">${t('player.skip_ai')}</span>
+          <div class="sc-pl-desc">${t('player.skip_ai_desc')}</div>
+        </div>
+        <label class="sc-overlay-switch"><input type="checkbox" id="sc-pl-skip-ai"><span class="sc-overlay-switch-slider"></span></label>
+      </div>
+      <div class="sc-overlay-toggle">
+        <div>
           <span class="sc-overlay-toggle-label">${t('player.resume')}</span>
           <div class="sc-pl-desc">${t('player.resume_desc')}</div>
         </div>
@@ -144,7 +158,7 @@ export function getPlayerToolsOverlayScript(): string {
       document.head.appendChild(style);
 
       function $(id) { return panel.querySelector(id); }
-      var skipPromoted = $('#sc-pl-skip-promoted'), skipPreviews = $('#sc-pl-skip-previews'), resume = $('#sc-pl-resume');
+      var skipPromoted = $('#sc-pl-skip-promoted'), skipPreviews = $('#sc-pl-skip-previews'), aiDetect = $('#sc-pl-ai-detect'), skipAi = $('#sc-pl-skip-ai'), resume = $('#sc-pl-resume');
       var speed = $('#sc-pl-speed'), speedVal = $('#sc-pl-speed-val'), speedReset = $('#sc-pl-speed-reset');
       var notify = $('#sc-pl-notify'), scrobble = $('#sc-pl-scrobble'), scrobbleBox = $('#sc-pl-scrobble-box');
       var lbToken = $('#sc-pl-lb-token'), lbSave = $('#sc-pl-lb-save'), lbStatus = $('#sc-pl-lb-status');
@@ -156,6 +170,8 @@ export function getPlayerToolsOverlayScript(): string {
         var c = cfg();
         skipPromoted.checked = c.skipPromoted !== false;
         skipPreviews.checked = !!c.skipPreviews;
+        aiDetect.checked = !!c.aiDetect;
+        skipAi.checked = !!c.skipAi;
         resume.checked = c.resume !== false;
         notify.checked = !!c.notifications;
         scrobble.checked = !!c.scrobble;
@@ -171,6 +187,14 @@ export function getPlayerToolsOverlayScript(): string {
 
       skipPromoted.addEventListener('change', function() { window.__scCfgSet('skipPromoted', skipPromoted.checked); });
       skipPreviews.addEventListener('change', function() { window.__scCfgSet('skipPreviews', skipPreviews.checked); });
+      aiDetect.addEventListener('change', function() { window.__scCfgSet('aiDetect', aiDetect.checked); });
+      skipAi.addEventListener('change', function() {
+        window.__scCfgSet('skipAi', skipAi.checked);
+        if (skipAi.checked && !aiDetect.checked) {
+          aiDetect.checked = true;
+          window.__scCfgSet('aiDetect', true);
+        }
+      });
       resume.addEventListener('change', function() { window.__scCfgSet('resume', resume.checked); });
       notify.addEventListener('change', function() { window.__scCfgSet('notifications', notify.checked); });
       scrobble.addEventListener('change', function() {

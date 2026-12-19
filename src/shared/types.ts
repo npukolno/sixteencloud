@@ -149,6 +149,8 @@ export interface StoreSchema {
   player: {
     skipPromoted: boolean;
     skipPreviews: boolean;
+    aiDetect?: boolean;
+    skipAi?: boolean;
     notifications: boolean;
     scrobble: boolean;
     speed: number;

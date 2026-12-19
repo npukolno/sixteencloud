@@ -4,19 +4,29 @@ import { TrackInfo } from '../shared/types';
 import { getStore } from './ipc';
 import { logInfo } from './logger';
 import { t } from '../shared/i18n';
-import { DiscordIpcClient } from './discord-ipc';
+import {
+  DiscordIpcClient,
+  type DiscordIpcDiagnostics,
+  type DiscordIpcFailureReason,
+  type DiscordRpcError,
+} from './discord-ipc';
 import { assertMainRenderer } from './ipc/guard';
 import { subscribePlayback } from './playback';
 
 const DISCORD_CLIENT_ID = '1488109970095607908';
 // Asset name in Discord Developer Portal — upload icon.png as 'sixteencloud' asset
 const SIXTEENCLOUD_ICON = 'icon-1024';
-const RETRY_INTERVAL_MS = 5000;
+const RETRY_INITIAL_MS = 5000;
+const RETRY_MAX_MS = 10000;
 // Discord self-advances timestamps; only re-anchor after a seek larger than this.
 const SEEK_TOLERANCE_SECONDS = 20;
+const MAX_IMAGE_URL_LEN = 256;
+const MAX_BUTTON_URL_LEN = 512;
 
 interface DiscordActivity {
   type: number;
+  status_display_type: 0 | 1 | 2;
+  name?: string;
   details?: string;
   state?: string;
   timestamps?: { start?: number; end?: number };
@@ -30,15 +40,30 @@ interface DiscordActivity {
   instance?: boolean;
 }
 
+interface DiscordStatePayload {
+  connected: boolean;
+  connecting: boolean;
+  enabled: boolean;
+  track: TrackInfo | null;
+  error?: string;
+  errorReason?: DiscordIpcFailureReason;
+}
+
 let rpcClient: DiscordIpcClient | null = null;
+let pendingClient: DiscordIpcClient | null = null;
+let connectGeneration = 0;
 let connected = false;
 let connecting = false;
 let currentTrack: TrackInfo | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let retryDelayMs = RETRY_INITIAL_MS;
 let mainWin: BrowserWindow | null = null;
 let lastError = '';
+let lastErrorReason: DiscordIpcFailureReason = 'none';
+let lastLoggedFailure = '';
 let lastEndpoint: string | null = null;
 let lastActivityKey = '';
+let clientSupportsActivityName = true;
 let timeAnchor: { key: string; start: number; end: number } | null = null;
 
 function isEnabled(): boolean {
@@ -46,52 +71,124 @@ function isEnabled(): boolean {
   return !!store?.get('discordRp.enabled');
 }
 
+function mapDiagnosticsToError(diag: DiscordIpcDiagnostics): string {
+  switch (diag.reason) {
+    case 'access_denied':
+      return t('discord.access_denied');
+    case 'pipe_busy':
+      return t('discord.pipe_busy');
+    case 'handshake_timeout':
+      return t('discord.handshake_timeout');
+    case 'rejected':
+      return t('discord.rejected');
+    default:
+      return t('discord.not_running');
+  }
+}
+
+function getStatePayload(): DiscordStatePayload {
+  const enabled = isEnabled();
+  return {
+    connected,
+    connecting,
+    enabled,
+    track: currentTrack,
+    error: enabled && !connected && !connecting ? (lastError || t('discord.not_running')) : undefined,
+    errorReason: enabled && !connected && !connecting ? lastErrorReason : undefined,
+  };
+}
+
 function sendState(): void {
   if (!mainWin || mainWin.isDestroyed() || mainWin.webContents.isDestroyed()) return;
-  const store = getStore();
-  const enabled = !!store?.get('discordRp.enabled');
   try {
-    mainWin.webContents.send(IPC_CHANNELS.DISCORD_STATE, {
-      connected,
-      enabled,
-      track: currentTrack,
-      error: enabled && !connected ? (lastError || t('discord.not_running')) : undefined,
-    });
+    mainWin.webContents.send(IPC_CHANNELS.DISCORD_STATE, getStatePayload());
   } catch { /* renderer may close between the checks and send */ }
+}
+
+function cancelRetry(): void {
+  if (retryTimer) {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+}
+
+function disconnectRPC(sendClose = true): void {
+  connectGeneration += 1;
+  cancelRetry();
+  if (pendingClient) {
+    const client = pendingClient;
+    pendingClient = null;
+    client.disconnect(false);
+  }
+  if (rpcClient) {
+    const client = rpcClient;
+    rpcClient = null;
+    client.disconnect(sendClose);
+  }
+  connected = false;
+  connecting = false;
+  lastActivityKey = '';
+  timeAnchor = null;
+  lastError = '';
+  lastErrorReason = 'none';
 }
 
 async function connectRPC(): Promise<void> {
   if (connecting || rpcClient || !isEnabled()) return;
 
+  cancelRetry();
+  const gen = ++connectGeneration;
   connecting = true;
   lastError = '';
+  lastErrorReason = 'none';
+  sendState();
+
   const client = new DiscordIpcClient(DISCORD_CLIENT_ID);
+  pendingClient = client;
   let ok = false;
   try {
     ok = await client.connect(lastEndpoint);
   } catch (err: any) {
     logInfo('[Discord RPC] connect error:', err?.message || err);
   }
+
+  if (pendingClient === client) pendingClient = null;
+
+  // Aborted by toggle-off, manual reconnect, or shutdown while connecting.
+  if (gen !== connectGeneration || !isEnabled()) {
+    client.disconnect(false);
+    if (gen === connectGeneration) {
+      connecting = false;
+      sendState();
+    }
+    return;
+  }
+
   connecting = false;
 
   if (!ok || !client.isConnected) {
-    client.disconnect();
-    lastError = t('discord.not_running');
-    logInfo('[Discord RPC] no endpoint answered, retrying');
+    const diag = client.lastDiagnostics;
+    client.disconnect(false);
+    lastEndpoint = null;
+    lastErrorReason = diag.reason;
+    lastError = mapDiagnosticsToError(diag);
+    const logSig = `${diag.reason}:${diag.detail}`;
+    if (logSig !== lastLoggedFailure) {
+      lastLoggedFailure = logSig;
+      logInfo(`[Discord RPC] connect failed (${diag.reason}): ${diag.detail || 'no endpoint answered'}`);
+    }
     sendState();
     scheduleRetry();
     return;
   }
 
-  if (!isEnabled()) {
-    client.disconnect();
-    sendState();
-    return;
-  }
-
   rpcClient = client;
   connected = true;
+  clientSupportsActivityName = true;
+  retryDelayMs = RETRY_INITIAL_MS;
   lastError = '';
+  lastErrorReason = 'none';
+  lastLoggedFailure = '';
   lastEndpoint = client.endpoint;
   logInfo('[Discord RPC] connected via', lastEndpoint || 'unknown endpoint');
 
@@ -101,6 +198,9 @@ async function connectRPC(): Promise<void> {
     rpcClient = null;
     lastActivityKey = '';
     timeAnchor = null;
+    lastErrorReason = 'no_pipe';
+    lastError = t('discord.not_running');
+    logInfo('[Discord RPC] connection closed, scheduling retry');
     sendState();
     scheduleRetry();
   });
@@ -109,15 +209,28 @@ async function connectRPC(): Promise<void> {
   updatePresence(true);
 }
 
+function reconnectNow(): void {
+  disconnectRPC(true);
+  lastEndpoint = null;
+  retryDelayMs = RETRY_INITIAL_MS;
+  lastLoggedFailure = '';
+  if (isEnabled()) {
+    void connectRPC();
+  } else {
+    sendState();
+  }
+}
+
 function scheduleRetry(): void {
-  if (retryTimer) return;
-  if (!isEnabled()) return;
+  if (retryTimer || !isEnabled()) return;
+  const delay = retryDelayMs;
+  retryDelayMs = Math.min(RETRY_MAX_MS, Math.round(retryDelayMs * 1.5));
   retryTimer = setTimeout(() => {
     retryTimer = null;
     if (isEnabled()) {
       void connectRPC();
     }
-  }, RETRY_INTERVAL_MS);
+  }, delay);
 }
 
 function clearPresence(): void {
@@ -129,6 +242,11 @@ function clearPresence(): void {
   });
 }
 
+function sanitizeActivityText(text: string, fallback: string): string {
+  const clean = (text || '').trim().slice(0, 128) || fallback;
+  return clean.length < 2 ? clean.padEnd(2, ' ') : clean;
+}
+
 function buildActivity(
   showArtist: boolean,
   showTime: boolean,
@@ -138,18 +256,28 @@ function buildActivity(
 ): DiscordActivity | null {
   if (!currentTrack) return null;
 
-  const title = (currentTrack.title || 'Unknown Track').slice(0, 128);
-  const artist = (currentTrack.artist || '').slice(0, 128);
+  const title = sanitizeActivityText(currentTrack.title || '', 'Unknown Track');
+  const rawArtist = (currentTrack.artist || '').trim().slice(0, 128);
+  const artist = rawArtist ? sanitizeActivityText(rawArtist, '') : '';
 
   let artworkKey = 'soundcloud';
-  if (currentTrack.artworkUrl && currentTrack.artworkUrl.startsWith('https://')) {
+  if (
+    currentTrack.artworkUrl
+    && currentTrack.artworkUrl.startsWith('https://')
+    && currentTrack.artworkUrl.length <= MAX_IMAGE_URL_LEN
+  ) {
     artworkKey = currentTrack.artworkUrl;
   }
 
+  const artistAsApp = !!(useArtistName && artist);
   const activity: DiscordActivity = {
     type: 2,
+    // 0 = Name ("Listening to SixteenCloud"), 1 = State ("Listening to <Artist>")
+    status_display_type: artistAsApp ? 1 : 0,
     details: title,
-    state: showArtist && artist ? `by ${artist}` : undefined,
+    state: artistAsApp
+      ? artist
+      : (showArtist && artist ? sanitizeActivityText(`by ${artist}`, artist) : undefined),
     assets: {
       large_image: artworkKey,
       large_text: 'SixteenCloud',
@@ -157,10 +285,8 @@ function buildActivity(
     instance: false,
   };
 
-  // "Artist as app name" — swap: bold line = artist, second line = track
-  if (showArtist && artist && useArtistName) {
-    activity.details = artist;
-    activity.state = title;
+  if (clientSupportsActivityName) {
+    activity.name = artistAsApp ? artist : 'SixteenCloud';
   }
 
   if (displaySmallIcon) {
@@ -202,9 +328,11 @@ function buildActivity(
         buttonUrl = 'https://ocb2016.me/open?track=' + encodeURIComponent(trackPath);
       }
     } catch { /* use original URL if parsing fails */ }
-    activity.buttons = [
-      { label: 'Listen on SixteenCloud', url: buttonUrl },
-    ];
+    if (buttonUrl.length <= MAX_BUTTON_URL_LEN && /^https?:\/\//.test(buttonUrl)) {
+      activity.buttons = [
+        { label: 'Listen on SixteenCloud', url: buttonUrl },
+      ];
+    }
   }
 
   return activity;
@@ -244,41 +372,73 @@ function updatePresence(force = false): void {
   if (!force && key === lastActivityKey) return;
   lastActivityKey = key;
 
-  rpcClient.setActivity(activity as unknown as Record<string, unknown>).catch((err: any) => {
-    logInfo('[Discord RPC] set activity error:', err?.message || err);
-  });
+  const client = rpcClient;
+  const sendWithFallback = (payload: DiscordActivity, triedNoName: boolean, triedNoArt: boolean): void => {
+    client.setActivity(payload as unknown as Record<string, unknown>).catch((err: DiscordRpcError) => {
+      logInfo('[Discord RPC] set activity error:', err?.message || err);
+      if (client !== rpcClient || !connected || !err?.isProtocolError) return;
+      // Older Discord builds or custom RPC servers may reject activity.name — drop it and keep status_display_type.
+      if (!triedNoName && 'name' in payload) {
+        clientSupportsActivityName = false;
+        const withoutName: DiscordActivity = { ...payload };
+        delete withoutName.name;
+        sendWithFallback(withoutName, true, triedNoArt);
+        return;
+      }
+      // Some clients/proxies reject external artwork URLs — retry once with the bundled key.
+      if (!triedNoArt && payload.assets?.large_image?.startsWith('https://')) {
+        const withoutArt: DiscordActivity = {
+          ...payload,
+          assets: { ...payload.assets, large_image: 'soundcloud' },
+        };
+        sendWithFallback(withoutArt, triedNoName, true);
+      }
+    });
+  };
+  sendWithFallback(activity, false, false);
 }
 
 export function setupDiscordRPC(win: BrowserWindow): void {
   mainWin = win;
 
-  const unsubscribe = subscribePlayback(info => {
+  const unsubscribePlayback = subscribePlayback(info => {
     currentTrack = info.source === 'soundcloud' ? info : null;
     sendState();
     updatePresence();
   });
-  win.once('closed', unsubscribe);
 
-  // Toggle handler
-  ipcMain.handle(IPC_CHANNELS.DISCORD_TOGGLE, async (event, enabled: boolean) => {
+  const store = getStore();
+  const unsubscribeStore = store?.onDidChange('discordRp', () => {
+    if (connected) updatePresence(true);
+    sendState();
+  });
+
+  win.once('closed', () => {
+    unsubscribePlayback();
+    unsubscribeStore?.();
+  });
+
+  // Return current state immediately when the panel opens
+  ipcMain.handle(IPC_CHANNELS.DISCORD_GET_STATE, (event) => {
     assertMainRenderer(event, win);
+    return getStatePayload();
+  });
+
+  // Manual reconnect button in the Discord RP panel
+  ipcMain.handle(IPC_CHANNELS.DISCORD_RECONNECT, (event) => {
+    assertMainRenderer(event, win);
+    reconnectNow();
+  });
+
+  // Toggle handler — persist enabled flag before connecting so connectRPC sees it immediately
+  ipcMain.handle(IPC_CHANNELS.DISCORD_TOGGLE, (event, enabled: boolean) => {
+    assertMainRenderer(event, win);
+    const s = getStore();
+    if (s) s.set('discordRp.enabled', !!enabled);
     if (enabled) {
-      lastError = '';
-      sendState();
-      await connectRPC();
+      reconnectNow();
     } else {
-      if (retryTimer) {
-        clearTimeout(retryTimer);
-        retryTimer = null;
-      }
-      if (rpcClient) {
-        rpcClient.disconnect();
-        rpcClient = null;
-        connected = false;
-      }
-      lastActivityKey = '';
-      timeAnchor = null;
-      lastError = '';
+      disconnectRPC(true);
       sendState();
     }
   });
@@ -292,17 +452,6 @@ export function setupDiscordRPC(win: BrowserWindow): void {
 }
 
 export function destroyDiscordRPC(): void {
-  if (retryTimer) {
-    clearTimeout(retryTimer);
-    retryTimer = null;
-  }
-  if (rpcClient) {
-    rpcClient.disconnect();
-    rpcClient = null;
-  }
-  connected = false;
-  connecting = false;
-  lastActivityKey = '';
-  timeAnchor = null;
+  disconnectRPC(true);
   mainWin = null;
 }

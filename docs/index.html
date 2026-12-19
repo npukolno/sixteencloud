@@ -95,7 +95,7 @@
         <div class="hero-actions">
           <div class="hero-buttons">
             <a class="button" href="https://github.com/npukolno/sixteencloud/releases/latest" target="_blank" rel="noopener">
-              Download v3.1.3
+              Download v3.2.0
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13 13 3M5 3h8v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </a>
             <a class="button button--ghost" href="https://t.me/sixteencloud" target="_blank" rel="noopener">
@@ -114,11 +114,11 @@
         </div>
         <div>
           <dt>Toolkit</dt>
-          <dd>Synced lyrics and lyric sync, 10-band EQ, visualizer</dd>
+          <dd>Synced lyrics and lyric sync, 10-band EQ, AI track filter, visualizer</dd>
         </div>
         <div>
           <dt>Build</dt>
-          <dd>Electron, MIT licensed, v3.1.3</dd>
+          <dd>Electron, MIT licensed, v3.2.0</dd>
         </div>
       </dl>
     </div>
@@ -220,6 +220,10 @@
               <p>Playback speed, a sleep timer, an A–B loop, resume after a restart, and skipping promoted tracks and previews.</p>
             </article>
             <article class="feature">
+              <h4>AI track detector</h4>
+              <p>Optional local audio analysis marks AI-generated tracks (Suno, Udio) with an AI badge in the player and on track pages, with one-click allow and optional auto-skip.</p>
+            </article>
+            <article class="feature">
               <h4>Mini player</h4>
               <p>A small always-on-top window with artwork, a scrubber and lyrics. <code>Ctrl+P</code> to summon it.</p>
             </article>
@@ -250,7 +254,7 @@
             </article>
             <article class="feature">
               <h4>Discord Rich Presence</h4>
-              <p>Track, artist and elapsed time on your profile. Works with Discord and Vesktop.</p>
+              <p>Track, artist and elapsed time on your profile. Works with Discord, Discord Phoenix and Vesktop.</p>
             </article>
           </div>
         </div>
@@ -302,7 +306,7 @@
           <button class="screen-tab" role="tab" id="tab-6" aria-selected="false" aria-controls="screenView" tabindex="-1" data-index="5" data-title="Settings" data-slug="settings" data-desc="Language, accent color, keybinds and visualizer options.">Settings</button>
           <button class="screen-tab" role="tab" id="tab-7" aria-selected="false" aria-controls="screenView" tabindex="-1" data-index="6" data-title="Adblock" data-slug="adblocker" data-desc="Request blocking, custom rules and a whitelist.">Adblock</button>
           <button class="screen-tab" role="tab" id="tab-8" aria-selected="false" aria-controls="screenView" tabindex="-1" data-index="7" data-title="Discord" data-slug="discord" data-desc="Track, artist, elapsed time and buttons on your profile.">Discord</button>
-          <button class="screen-tab" role="tab" id="tab-9" aria-selected="false" aria-controls="screenView" tabindex="-1" data-index="8" data-title="Player" data-slug="player" data-desc="Skip promoted tracks and previews, playback speed, sleep timer, notifications and ListenBrainz.">Player</button>
+          <button class="screen-tab" role="tab" id="tab-9" aria-selected="false" aria-controls="screenView" tabindex="-1" data-index="8" data-title="Player" data-slug="player" data-desc="Skip promoted tracks, previews and AI-generated tracks, playback speed, sleep timer, notifications and ListenBrainz.">Player</button>
         </div>
 
         <figure class="screen-view" id="screenView" role="tabpanel" aria-labelledby="tab-1">

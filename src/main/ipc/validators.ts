@@ -18,7 +18,7 @@ export const STORE_KEYS: ReadonlySet<string> = new Set([
   'adblocker', 'adblocker.enabled', 'adblocker.blockedCount', 'adblocker.customRules', 'adblocker.whitelist',
   'adblocker.remoteDomains', 'adblocker.lastUpdated', 'downloader', 'downloader.outputDir', 'downloader.quality',
   'downloader.history', 'settings', 'settings.startMinimized', 'settings.launchOnStartup', 'settings.accentColor',
-  'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'player', 'player.skipPromoted', 'player.skipPreviews', 'player.notifications', 'player.scrobble', 'player.resume', 'player.speed', 'player.seekStep', 'player.reposts', 'searchHistory',
+  'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'player', 'player.skipPromoted', 'player.skipPreviews', 'player.aiDetect', 'player.skipAi', 'player.notifications', 'player.scrobble', 'player.resume', 'player.speed', 'player.seekStep', 'player.reposts', 'searchHistory',
   'settings.autoUpdate', 'settings.keybinds', 'settings.winterSnow', 'history', 'history.enabled', 'history.maxTracks', 'history.tracks', 'history.stats', 'lyrics',
   'lyrics.fontSize', 'themes', 'themes.active', 'themes.custom', 'themes.bgDim', 'themes.bgBlur', 'customCss', 'customCss.code', 'equalizer', 'audioFx', 'visualizer',
   'sidebar',
@@ -33,7 +33,7 @@ export const READ_ONLY_STORE_KEYS: ReadonlySet<string> = new Set([
 
 const BOOLEAN_KEYS: ReadonlySet<string> = new Set([
   'firstLaunch', 'settings.dynamicAccent', 'settings.batterySaver', 'settings.ambient', 'settings.winterSnow', 'settings.startMinimized',
-  'settings.launchOnStartup', 'settings.autoUpdate', 'player.skipPromoted', 'player.skipPreviews',
+  'settings.launchOnStartup', 'settings.autoUpdate', 'player.skipPromoted', 'player.skipPreviews', 'player.aiDetect', 'player.skipAi',
   'player.notifications', 'player.scrobble', 'player.resume', 'geoBypass.enabled', 'adblocker.enabled',
   'discordRp.enabled', 'discordRp.showArtist', 'discordRp.showTime', 'discordRp.displayWhenPaused',
   'discordRp.displaySmallIcon', 'discordRp.displayButtons', 'discordRp.useArtistName', 'discordRp.enablePreview',

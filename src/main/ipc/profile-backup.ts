@@ -45,6 +45,8 @@ export const PROFILE_SCHEMA: Readonly<Record<string, Shape>> = {
   'settings.keybinds': plainObject,
   'player.skipPromoted': bool,
   'player.skipPreviews': bool,
+  'player.aiDetect': bool,
+  'player.skipAi': bool,
   'player.notifications': bool,
   'player.scrobble': bool,
   'player.resume': bool,

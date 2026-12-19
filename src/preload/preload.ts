@@ -83,8 +83,20 @@ const api = {
   // Discord
   discordToggle: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke(IPC_CHANNELS.DISCORD_TOGGLE, enabled),
+  discordGetState: (): Promise<unknown> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISCORD_GET_STATE),
+  discordReconnect: (): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.DISCORD_RECONNECT),
   onDiscordState: (callback: (state: unknown) => void): Unsubscribe =>
     subscribe<unknown>(IPC_CHANNELS.DISCORD_STATE, callback),
+
+  // AI track detector
+  aiGetState: (): Promise<unknown> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_GET_STATE),
+  aiAllowTrack: (trackPath: string, allowed = true): Promise<void> =>
+    ipcRenderer.invoke(IPC_CHANNELS.AI_ALLOW_TRACK, trackPath, allowed),
+  onAiState: (callback: (state: unknown) => void): Unsubscribe =>
+    subscribe<unknown>(IPC_CHANNELS.AI_STATE, callback),
 
   // Adblocker
   adToggle: (enabled: boolean): Promise<void> =>
